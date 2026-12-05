@@ -23,6 +23,10 @@ use sofa_core::settings::{TvBrand, TvSettings};
 use sofa_tv::{LgTv, MacAddr, SamsungTv, Tv, wol};
 use tokio::sync::Mutex;
 use tokio::task::AbortHandle;
+use windows::Win32::System::RemoteDesktop::{
+    WTS_CURRENT_SESSION, WTSFreeMemory, WTSINFOW, WTSQuerySessionInformationW, WTSSessionInfo,
+};
+use windows::core::PWSTR;
 
 use crate::events::{AgentEvent, EventSender, ShutdownAck};
 
@@ -34,6 +38,41 @@ pub const ON_LIMIT: Duration = Duration::from_secs(30);
 pub const OFF_BEFORE_POWER_LIMIT: Duration = Duration::from_secs(5);
 /// No second off this soon after one (the TV reports On for ~16 s after switching off).
 const RECENT_OFF: Duration = Duration::from_secs(60);
+
+/// An agent starting this soon after sign-in is part of a boot or sign-in, not a restart
+/// (update, manual start). The Run key started it 38 s after boot on the test PC.
+const JUST_SIGNED_IN: Duration = Duration::from_secs(5 * 60);
+
+/// Whether this session's user signed in moments ago. Windows' automatic sign-in after a
+/// restart makes the logon service hand a boot over to the agent, which then gets no resume
+/// event. Logon time, not uptime: Fast Startup does not reset the uptime.
+pub fn just_signed_in() -> bool {
+    let mut buf = PWSTR::null();
+    let mut len = 0;
+    // SAFETY: on success the buffer holds a WTSINFOW, freed below.
+    unsafe {
+        if WTSQuerySessionInformationW(
+            None,
+            WTS_CURRENT_SESSION,
+            WTSSessionInfo,
+            &mut buf,
+            &mut len,
+        )
+        .is_err()
+        {
+            return false;
+        }
+        let info = std::ptr::read_unaligned(buf.0.cast::<WTSINFOW>());
+        WTSFreeMemory(buf.0.cast());
+        recent(info.LogonTime, info.CurrentTime)
+    }
+}
+
+/// Both as Windows file times (100 ns); a logon time of 0 (unknown) is not recent.
+fn recent(logon: i64, now: i64) -> bool {
+    let limit = (JUST_SIGNED_IN.as_nanos() / 100) as i64;
+    logon > 0 && (0..limit).contains(&(now - logon))
+}
 
 /// Cheap to clone; all clones drive the same TV (one command at a time).
 #[derive(Clone)]
@@ -192,6 +231,16 @@ mod tests {
             off_on_sleep: true,
             on_on_wake: true,
         }
+    }
+
+    #[test]
+    fn only_a_fresh_sign_in_is_recent() {
+        let second = 10_000_000;
+        let logon = 1_000 * second;
+        assert!(recent(logon, logon + 40 * second));
+        assert!(!recent(logon, logon + 600 * second));
+        assert!(!recent(logon, logon - second));
+        assert!(!recent(0, 40 * second));
     }
 
     #[test]

@@ -840,6 +840,11 @@ impl Dispatcher {
         for action in startup_actions(&self.settings) {
             let _ = self.perform(action);
         }
+        // Booted or signed in just now: no resume event will switch the TV on.
+        if self.snapshot().tv_on_on_wake && crate::tv::just_signed_in() {
+            tracing::info!("just signed in: switching the TV on");
+            let _ = self.perform(Action::TvOn);
+        }
         let mut tick = tokio::time::interval(MODE_TICK);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
