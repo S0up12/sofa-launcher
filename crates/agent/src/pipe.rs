@@ -330,7 +330,13 @@ mod tests {
         assert!(sddl.starts_with("D:P"), "{sddl}");
         assert_eq!(sddl.matches("(A;").count(), 2, "{sddl}");
         assert!(sddl.contains(";;;SY)"), "{sddl}");
-        assert!(sddl.contains(&format!(";;;{sid})")), "{sddl}");
+        // The built-in Administrator (RID 500, as on CI runners) is written as the alias LA.
+        let alias = sid.ends_with("-500").then_some("LA");
+        assert!(
+            sddl.contains(&format!(";;;{sid})"))
+                || alias.is_some_and(|a| sddl.contains(&format!(";;;{a})"))),
+            "{sddl}"
+        );
     }
 
     #[tokio::test]

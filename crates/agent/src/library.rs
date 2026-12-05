@@ -1296,9 +1296,12 @@ mod tests {
     #[test]
     fn junction_is_resolved_at_load() {
         let tmp = tempfile::tempdir().unwrap();
-        let real = tmp.path().join("real");
+        // Long form: CI's TEMP is an 8.3 short path, but resolving the junction yields the long one.
+        let canonical = std::fs::canonicalize(tmp.path()).unwrap();
+        let base = PathBuf::from(canonical.to_string_lossy().trim_start_matches(r"\\?\"));
+        let real = base.join("real");
         std::fs::create_dir(&real).unwrap();
-        let link = tmp.path().join("link");
+        let link = base.join("link");
         // Directory junctions need no privilege (symlinks do).
         let status = std::process::Command::new("cmd")
             .args(["/C", "mklink", "/J"])
