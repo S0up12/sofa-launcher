@@ -236,6 +236,20 @@
   const TRAILER_WAIT = 1200;
   /** A trailer is playing: the background art makes way for it. */
   let trailerOn = $state(false);
+  let trailerEl = $state<HTMLVideoElement>();
+  // Nothing to see (a panel over it, the idle dim, a game up): the trailer waits.
+  let trailerHeld = false;
+  $effect(() => {
+    const v = trailerEl;
+    if (!v) return;
+    if (asleep || hidden) {
+      trailerHeld = !v.paused;
+      v.pause();
+    } else if (trailerHeld) {
+      trailerHeld = false;
+      void v.play().catch(() => {});
+    }
+  });
   function trailer(video: HTMLVideoElement, manifest: string) {
     let stop = () => {};
     const timer = setTimeout(() => (stop = playTrailer(video, manifest)), TRAILER_WAIT);
@@ -303,6 +317,7 @@
   {#if details && tile?.about?.trailer && motion.trailers}
     <video
       class="trailer"
+      bind:this={trailerEl}
       muted
       loop
       playsinline

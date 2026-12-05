@@ -40,7 +40,8 @@
     type UpdateState,
     onUpdate,
   } from "./agent";
-  import { fade, fly } from "svelte/transition";
+  import { cubicOut } from "svelte/easing";
+  import { fade, fly, scale } from "svelte/transition";
   import { isTauri } from "@tauri-apps/api/core";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import type { LucideIcon } from "@lucide/svelte";
@@ -1553,7 +1554,7 @@
     {playing}
     {restored}
     asleep={gameUp || dimmed}
-    hidden={!!overlay}
+    hidden={!!overlay || menu || !!shots}
   >
     {#snippet actions(_: GameTile)}
       <div class="row down">
@@ -1707,19 +1708,23 @@
       </div>
     </div>
   {:else if shots}
-    <div class="shots" transition:fade={{ duration: motion.fades ? 200 : 0 }}>
+    <div class="shots" transition:fade={{ duration: motion.fades ? 250 : 0 }}>
       <!-- The small copy fills the frame at once; the full-size one fades in over it. -->
-      <div class="frame">
-        <img class="small" src={small(shots.list[shots.at])} alt="" />
+      <div class="frame" in:scale|global={{ start: 0.96, duration: motion.fades ? 320 : 0, easing: cubicOut }}>
+        <!-- Each screenshot crossfades into the next. -->
         {#key shots.at}
-          <img
-            class="full"
-            src={shots.list[shots.at]}
-            alt="Screenshot {shots.at + 1} of {shots.list.length}"
-            decoding="async"
-            onload={(e) => e.currentTarget.classList.add("loaded")}
-            {@attach (el) => void (el.complete && el.classList.add("loaded"))}
-          />
+          <div class="slide" transition:fade|global={{ duration: motion.fades ? 280 : 0 }}>
+            <img class="small" src={small(shots.list[shots.at])} alt="" />
+            <img
+              class="full"
+              src={shots.list[shots.at]}
+              alt="Screenshot {shots.at + 1} of {shots.list.length}"
+              decoding="async"
+              style:transition={motion.fades ? null : "none"}
+              onload={(e) => e.currentTarget.classList.add("loaded")}
+              {@attach (el) => void (el.complete && el.classList.add("loaded"))}
+            />
+          </div>
         {/key}
       </div>
       <p class="hints">
@@ -2371,6 +2376,11 @@
     box-shadow: 0 1vh 4vh rgb(0 0 0 / 0.6);
   }
 
+  .shots .slide {
+    position: absolute;
+    inset: 0;
+  }
+
   .shots img {
     position: absolute;
     inset: 0;
@@ -2381,7 +2391,7 @@
 
   .shots .full {
     opacity: 0;
-    transition: opacity 150ms ease-out;
+    transition: opacity 450ms ease-out;
   }
 
   .shots .full:global(.loaded) {
