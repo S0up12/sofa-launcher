@@ -75,7 +75,8 @@ Checks: `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D 
 
 ## Support
 
-sofa is free and open source. Issues and feature requests are welcome: see
+sofa is free and open source. If it makes your couch better, you can chip in on
+[Ko-fi](https://ko-fi.com/soup12). Issues and feature requests are welcome: see
 [CONTRIBUTING.md](CONTRIBUTING.md). Security problems: see [SECURITY.md](SECURITY.md).
 
 ## Licence
