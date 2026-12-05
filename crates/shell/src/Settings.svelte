@@ -545,6 +545,33 @@
     void toAgent({ type: "set_setting", path: r.path, value: next });
   }
 
+  /** Mouse on a row: ‹ and › step that way, anywhere else steps on. */
+  function click(r: Row, e: MouseEvent) {
+    const at = e.target as Element;
+    if (at.closest(".slide")) return;
+    const dir = at.closest(".arrow:first-child") ? -1 : 1;
+    if ("move" in r && at.closest(".arrow")) r.move?.(dir);
+    else change(r, dir);
+  }
+
+  /** Click or drag on a slider: the value under the pointer. */
+  let sent: number | undefined;
+  function slide(r: Row, e: PointerEvent & { currentTarget: HTMLElement }) {
+    if (!("min" in r)) return;
+    if (e.type === "pointerdown") {
+      if (e.button !== 0) return;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      sent = getAt(settings, r.path) as number;
+    } else if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+    const { left, width } = e.currentTarget.getBoundingClientRect();
+    const at = r.min + Math.min(1, Math.max(0, (e.clientX - left) / width)) * (r.max - r.min);
+    const next = +Math.min(r.max, Math.max(r.min, Math.round(at / r.step) * r.step)).toFixed(2);
+    // Only a new step: the agent saves every one.
+    if (next === sent) return;
+    sent = next;
+    void toAgent({ type: "set_setting", path: r.path, value: next });
+  }
+
   function turn(dir: 1 | -1) {
     page = (page + dir + pages.length) % pages.length;
     row = 0;
@@ -619,7 +646,7 @@
       <button
         class={["menu-row", "row", { focused: i === sel }]}
         tabindex="-1"
-        onclick={() => (i === sel ? change(r, 1) : (row = i))}
+        onclick={(e) => (i === sel ? click(r, e) : (row = i))}
         onmousemove={(e) => pointerMoved(e) && i !== sel && (row = i)}
         {@attach (el) => {
           if (i === sel) el.scrollIntoView({ block: "nearest" });
@@ -634,7 +661,10 @@
           {@render shown(r.choices.find((c) => c.value === value)?.label, true)}
         {:else}
           {@const v = value as number}
-          <span class="track"><span style:width="{((v - r.min) / (r.max - r.min)) * 100}%"></span></span>
+          <!-- Mouse only: the row takes the keys and the pad. -->
+          <span class="slide" role="presentation" onpointerdown={(e) => slide(r, e)} onpointermove={(e) => slide(r, e)}>
+            <span class="track"><span style:width="{((v - r.min) / (r.max - r.min)) * 100}%"></span></span>
+          </span>
           {@render shown(r.show(v), true)}
         {/if}
       </button>
@@ -757,8 +787,15 @@
     opacity: 1;
   }
 
-  .track {
+  /* Taller than the line it draws, so the mouse can hit it. */
+  .slide {
     grid-column: 2;
+    padding-block: 1.6vh;
+    touch-action: none;
+  }
+
+  .track {
+    display: block;
     width: 14vw;
     height: 0.8vh;
     border-radius: 0.4vh;
