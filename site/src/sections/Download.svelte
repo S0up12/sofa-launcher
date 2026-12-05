@@ -2,7 +2,7 @@
   import { links } from "../links";
   const support = [
     { name: "Patreon", url: links.patreon },
-    { name: "Buy Me a Coffee", url: links.buyMeACoffee },
+    { name: "Ko-fi", url: links.kofi },
   ];
 </script>
 
