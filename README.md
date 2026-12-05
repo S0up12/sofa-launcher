@@ -1,14 +1,37 @@
+<div align="center">
+
+<img src="crates/shell/src-tauri/icons/128x128.png" alt="sofa" width="96" height="96" />
+
 # sofa
 
 **Turn your Windows gaming PC into a console, and keep Windows.**
+
+[![CI](https://github.com/S0up12/sofa-launcher/actions/workflows/ci.yml/badge.svg)](https://github.com/S0up12/sofa-launcher/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/S0up12/sofa-launcher)](https://github.com/S0up12/sofa-launcher/releases/latest)
+[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
+![Windows 11](https://img.shields.io/badge/Windows-11-0078d4)
+
+[sofalauncher.com](https://sofalauncher.com) · [Download](https://github.com/S0up12/sofa-launcher/releases/latest) · [Ko-fi](https://ko-fi.com/soup12)
+
+<img src=".github/images/coverflow.png" alt="The game library in Coverflow: game cases in a row, the selected one lit from behind" width="100%" />
+
+</div>
 
 sofa is a full-screen game launcher for the TV and the couch. Wake the PC with the controller, sign
 in with the controller, pick a game from a shelf of cases and play. The TV switches on and off with
 the PC. When you are done, Windows is still there, untouched.
 
-[sofalauncher.com](https://sofalauncher.com) · [Download](https://github.com/S0up12/sofa-launcher/releases/latest)
-
 > sofa is in beta (0.x). Expect rough edges, and please report them.
+
+## Screenshots
+
+| Shelf | Wall |
+|---|---|
+| ![Shelf layout: the selected case large, the rest lined up beside it](.github/images/shelf.png) | ![Wall layout: three rows of game cases](.github/images/wall.png) |
+
+<img src=".github/images/settings.png" alt="The settings menu, Cases page" width="50%" />
+
+The games shown are made up; these are the covers sofa generates for a game without art.
 
 ## Features
 
