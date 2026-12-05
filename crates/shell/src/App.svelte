@@ -437,6 +437,15 @@
   /** The details' screenshots full screen (Y): left / right or LB / RB browse. */
   let shots = $state<{ list: string[]; at: number }>();
 
+  /** The store's small copy of a screenshot: it arrives long before the full-size one. */
+  const small = (url: string) => url.replace(".1920x1080.", ".600x338.");
+  // The next and previous screenshots load while this one is looked at.
+  $effect(() => {
+    if (!shots) return;
+    const { list, at } = shots;
+    for (const i of [at + 1, at - 1]) new Image().src = list[(i + list.length) % list.length];
+  });
+
   function shotsNav(s: { list: string[]; at: number }, nav: Nav) {
     const n = s.list.length;
     switch (nav) {
@@ -1699,7 +1708,20 @@
     </div>
   {:else if shots}
     <div class="shots" transition:fade={{ duration: motion.fades ? 200 : 0 }}>
-      <img src={shots.list[shots.at]} alt="Screenshot {shots.at + 1} of {shots.list.length}" decoding="async" />
+      <!-- The small copy fills the frame at once; the full-size one fades in over it. -->
+      <div class="frame">
+        <img class="small" src={small(shots.list[shots.at])} alt="" />
+        {#key shots.at}
+          <img
+            class="full"
+            src={shots.list[shots.at]}
+            alt="Screenshot {shots.at + 1} of {shots.list.length}"
+            decoding="async"
+            onload={(e) => e.currentTarget.classList.add("loaded")}
+            {@attach (el) => void (el.complete && el.classList.add("loaded"))}
+          />
+        {/key}
+      </div>
       <p class="hints">
         <span class="dim">{shots.at + 1} / {shots.list.length}</span>
         {@render icon(tool("lb", "Previous", ChevronLeftIcon, () => handleNav("left")))}
@@ -2340,11 +2362,30 @@
     background: rgb(5 6 9 / 0.94);
   }
 
-  .shots img {
-    max-width: 92vw;
-    max-height: 82vh;
+  .shots .frame {
+    position: relative;
+    width: min(92vw, calc(82vh * 16 / 9));
+    aspect-ratio: 16 / 9;
     border-radius: 1vh;
+    overflow: hidden;
     box-shadow: 0 1vh 4vh rgb(0 0 0 / 0.6);
+  }
+
+  .shots img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .shots .full {
+    opacity: 0;
+    transition: opacity 150ms ease-out;
+  }
+
+  .shots .full:global(.loaded) {
+    opacity: 1;
   }
 
   .shots .hints {
