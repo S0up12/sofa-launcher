@@ -1355,8 +1355,13 @@ function drawArt(g: CanvasRenderingContext2D, w: number, h: number, look: Look, 
     g.shadowColor = "rgb(0 0 0 / 0.5)";
     g.shadowOffsetY = 0.3 * u;
     g.shadowBlur = 1 * u;
-    const lines = wrap(g, look.title, w - 4.4 * u, 4);
-    const lh = 4.2 * 1.05 * u;
+    // A long word gets smaller type (down to 60%) rather than a break inside it.
+    const room = w - 4.4 * u;
+    const longest = Math.max(...look.title.split(/\s+/).map((word) => g.measureText(word).width));
+    const size = 4.2 * u * Math.max(0.6, Math.min(1, (0.97 * room) / longest));
+    g.font = `800 ${size}px ${family()}`;
+    const lines = wrap(g, look.title, room, 4);
+    const lh = size * 1.05;
     lines.forEach((l, i) => g.fillText(l, 2.2 * u, h - 2.6 * u - (lines.length - 1 - i) * lh - 1 * u));
     g.shadowColor = "transparent";
   }
