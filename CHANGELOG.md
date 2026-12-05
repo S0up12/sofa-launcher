@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.1.2 - 2026-12-05
+
+### Fixes
+- **shell:** Show a screenshot's small copy at once and preload its neighbours
+- **shell:** Pause the trailer under panels, fade screenshots in
+
+### Docs
+- **site:** Get comfy headline, plainer copy
 ## v0.1.1 - 2026-12-05
 
 ### Features
