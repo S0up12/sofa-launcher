@@ -296,7 +296,7 @@
     <h1 id="hero-title">Get comfortable.</h1>
     <p class="sub">sofa turns your Windows PC into a console for the couch. Pick up a controller and play.</p>
     <div class="actions">
-      <a class="btn primary" href={links.releases}>Download for Windows</a>
+      <a class="btn primary" href={links.download}>Download for Windows</a>
       <a class="btn" href="#how-it-works">How it works</a>
     </div>
     <p class="small">Free and open source. No account, no cloud, no telemetry.</p>

@@ -10,7 +10,7 @@
   <div class="wrap">
     <h2 id="download-title">Download sofa</h2>
     <p class="lead">Free for Windows. Installers and release notes live on GitHub Releases.</p>
-    <a class="btn" href={links.releases}>Download for Windows</a>
+    <a class="btn" href={links.download}>Download for Windows</a>
 
     <div class="support">
       <h3>Support sofa</h3>
