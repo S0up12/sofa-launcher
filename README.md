@@ -43,7 +43,8 @@ sofa updates itself: Settings > System > Updates.
 
 ## Build from source
 
-You need Rust (stable), Node.js and the Windows SDK.
+You need Rust (stable, MSVC toolchain), Node.js, the Visual Studio C++ build tools with the Windows
+SDK, and CMake on your PATH (SDL3 is built from source).
 
 ```powershell
 # The launcher's interface (Tauri 2 + Svelte), built without an installer
