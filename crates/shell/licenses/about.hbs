@@ -1,0 +1,10 @@
+sofa uses the following open-source Rust crates in sofa-agent, sofa-shell and its helpers. Their licences follow.
+Generated from Cargo.lock by cargo-about; do not edit by hand.
+{{#each licenses}}
+
+================================================================
+{{{name}}} ({{id}})
+Used by: {{#each used_by}}{{crate.name}} {{crate.version}}{{#unless @last}}, {{/unless}}{{/each}}
+================================================================
+{{{text}}}
+{{/each}}

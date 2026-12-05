@@ -1,0 +1,9 @@
+#!/bin/sh
+# Conventional Commits check. Enable once per clone: git config core.hooksPath .githooks
+subject=$(head -n1 "$1")
+case "$subject" in Merge\ *|Revert\ *|fixup!\ *|squash!\ *) exit 0 ;; esac
+if ! printf '%s' "$subject" | grep -Eq '^(feat|fix|refactor|perf|docs|test|build|ci|chore)(\([a-z0-9-]+\))?!?: [^ ].{0,70}$'; then
+  echo "commit-msg: '$subject'" >&2
+  echo "  want: type(scope): subject  (feat|fix|refactor|perf|docs|test|build|ci|chore, <=72 chars)" >&2
+  exit 1
+fi

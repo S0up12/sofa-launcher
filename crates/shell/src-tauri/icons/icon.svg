@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 64 64">
+  <!-- sofa app icon (brand.md): Spotlight tile with the silver glyph. Regenerate the icon set
+       with `npx tauri icon src-tauri/icons/icon.svg` in crates/shell. -->
+  <defs>
+    <radialGradient id="tile" cx=".5" cy=".25" r=".8">
+      <stop offset="0" stop-color="#26324a"/>
+      <stop offset=".55" stop-color="#0e131d"/>
+      <stop offset="1" stop-color="#040507"/>
+    </radialGradient>
+    <linearGradient id="silver" x1="0" y1="18" x2="0" y2="51.25" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#aab2c6"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#tile)"/>
+  <rect x="19.5" y="18" width="25" height="7.5" rx="3.75" fill="url(#silver)"/>
+  <path d="M14 28v5.5q0 14.5 18 14.5t18-14.5V28" fill="none" stroke="url(#silver)" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

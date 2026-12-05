@@ -1,0 +1,20 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "targets": ["nsis"],
+    "publisher": "sofa",
+    "shortDescription": "A console-style couch launcher for Windows PCs",
+    "resources": {
+      "installer/payload/sofa-agent.exe": "sofa-agent.exe",
+      "installer/payload/sofa-logon.exe": "sofa-logon.exe",
+      "installer/payload/drivers/": "drivers/"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "perMachine",
+        "installerIcon": "icons/icon.ico",
+        "installerHooks": "installer/hooks.nsh"
+      }
+    }
+  }
+}

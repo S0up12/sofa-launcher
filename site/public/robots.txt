@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://sofalauncher.com/sitemap.xml

@@ -1,0 +1,616 @@
+<script lang="ts">
+  // The library as game cases on a dark stage: real 3D cases (three.js, ./stage) with the
+  // hero art, title and meta as HTML over them. Only the cases near the focus are on
+  // stage; `focused` comes from the agent's nav, this only places the cases for `layout`.
+  import { onMount, type Snippet } from "svelte";
+  import { fade, fly } from "svelte/transition";
+  import { artUrl, type Motion } from "./agent";
+  import type { Layout } from "./grid";
+  import {
+    CASE_COLOR,
+    caseHex,
+    playtimeLabel,
+    tileHue,
+    SOURCE_LABEL as STORE,
+    type ArtFit,
+    type CaseColor,
+    type GameTile,
+  } from "./library";
+  import { Stage, place, span, type Item } from "./stage";
+  import { playTrailer } from "./trailer";
+
+  type Props = {
+    tiles: GameTile[];
+    focused: number;
+    layout: Layout;
+    /** Art files (by path) that failed to load: shown as the generated cover / title text. */
+    brokenArt: Record<string, true>;
+    onbroken: (path: string) => void;
+    onpick: (index: number) => void;
+    /** The wall's middle column (as a case index); the focus's when not given. */
+    anchor?: number;
+    /** The mouse came over another case (Wall only: the rows would slide under it). */
+    onhover?: (index: number) => void;
+    /** Display settings from the menu. */
+    backlight: boolean;
+    reflections: boolean;
+    /** A row of the store's screenshots in the details. */
+    shots: boolean;
+    /** Percent. */
+    logoSize: number;
+    /** What may move (the motion settings). */
+    motion: Motion;
+    /** Right stick in percent (+x right, +y down): turns the focused case a little. */
+    tilt: [number, number];
+    /** Platform: cases in their console's colour; otherwise all in that colour. A game's
+     *  own `case_color` wins. */
+    caseColor: CaseColor;
+    /** Id of the game whose details are open: its case alone, the details beside it. */
+    selected?: string;
+    /** Id of the game being started: its case opens and the disc spins. */
+    playing?: string;
+    /** `playing`'s disc was already out when this shell started. */
+    restored?: boolean;
+    /** Buttons under the details. */
+    actions?: Snippet<[GameTile]>;
+    /** Buttons under the focused game's title. */
+    tools?: Snippet<[GameTile]>;
+    /** Out of sight (a game in front, or the Guide menu up): kept as it is, not drawn. */
+    asleep?: boolean;
+    /** Hidden under the Guide menu (kept, so a disc that is out stays out). */
+    hidden?: boolean;
+    /** The white header with the wordmark over the covers. */
+    header: boolean;
+    /** A cover placement being edited, shown on that game's case. */
+    editFit?: { id: string; fit: ArtFit };
+  };
+  let {
+    tiles,
+    focused,
+    layout,
+    brokenArt,
+    onbroken,
+    onpick,
+    onhover,
+    anchor,
+    backlight,
+    reflections,
+    shots,
+    logoSize,
+    motion,
+    tilt,
+    caseColor,
+    selected,
+    playing,
+    restored = false,
+    actions,
+    tools,
+    asleep = false,
+    hidden = false,
+    header,
+    editFit,
+  }: Props = $props();
+
+
+  // ponytail: only Xbox has a console source; map PlayStation to blue / Nintendo to red with their sources.
+  function shell(t: GameTile): string {
+    const c = t.case_color ?? caseColor;
+    if (c !== "platform") return caseHex(c);
+    return t.source === "xbox" ? CASE_COLOR.green : CASE_COLOR.black;
+  }
+
+  /** Every case on stage has its print. */
+  export function drawn(): boolean {
+    return !!stage?.drawn;
+  }
+
+  let canvas: HTMLCanvasElement;
+  let floor: HTMLDivElement;
+  let stage = $state<Stage>();
+  /** A disc is out of its case (the details wait until it is back in). */
+  let discOut = $state(false);
+  onMount(() => {
+    const s = new Stage(
+      canvas,
+      floor,
+      (path) => onbroken(path),
+      (out) => (discOut = out),
+    );
+    stage = s;
+    return () => s.destroy();
+  });
+
+  const range = $derived(span(focused, layout, anchor ?? focused));
+  $effect(() => {
+    const [lo, hi] = range;
+    const items: Item[] = tiles.slice(lo, hi).map((t, j) => {
+      const i = lo + j;
+      return {
+        key: t.id,
+        focused: i === focused,
+        place: place(i, focused, layout, anchor ?? focused),
+        look: {
+          title: t.title,
+          store: STORE[t.source],
+          hue: tileHue(t.id),
+          art: t.grid && !brokenArt[t.grid] ? artUrl(t.grid) : undefined,
+          artPath: t.grid,
+          fit: editFit?.id === t.id ? editFit.fit : t.art_fit,
+          header,
+          fav: !!t.favorite,
+          shell: shell(t),
+          dim: !t.installed || !!t.hidden,
+          hidden: !!t.hidden,
+          update: !!t.update_pending,
+          installed: t.installed,
+        },
+      };
+    });
+    stage?.update(items, {
+      backlight,
+      reflections,
+      still: !motion.cases,
+      disc: motion.disc,
+      glint: motion.glint,
+      selected,
+      playing,
+      restored,
+      asleep: asleep || hidden,
+    });
+  });
+  // The mouse over the focused case turns it like the right stick (the stick wins while
+  // held): its offset from the case's middle, in percent of the half size.
+  const MOUSE_TILT = 0.6;
+  let mouseTilt = $state<[number, number]>([0, 0]);
+  $effect(() => {
+    const stick = tilt[0] || tilt[1];
+    stage?.setTilt(...(stick || editFit ? tilt : mouseTilt));
+  });
+
+  let lastPoint = { x: -1, y: -1 };
+  let hoverFrame = 0;
+  function onMouseMove(e: MouseEvent) {
+    // Chromium also fires mousemove when content shifts under a still cursor.
+    if (e.screenX === lastPoint.x && e.screenY === lastPoint.y) return;
+    lastPoint = { x: e.screenX, y: e.screenY };
+    const [x, y, over] = [e.clientX, e.clientY, e.target === canvas];
+    cancelAnimationFrame(hoverFrame);
+    hoverFrame = requestAnimationFrame(() => hover(x, y, over));
+  }
+
+  function hover(x: number, y: number, over: boolean) {
+    const key = over ? stage?.pick(x, y) : undefined;
+    if (key && layout === "wall" && key !== tile?.id) {
+      const i = tiles.findIndex((t) => t.id === key);
+      if (i >= 0) onhover?.(i);
+    }
+    const b = over && tile ? stage?.box(tile.id) : undefined;
+    const pct = (v: number) => Math.max(-100, Math.min(100, v * 100 * MOUSE_TILT));
+    const inside = b && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
+    const next: [number, number] = inside
+      ? [pct((x - b.x - b.w / 2) / (b.w / 2)), pct((y - b.y - b.h / 2) / (b.h / 2))]
+      : [0, 0];
+    if (next[0] !== mouseTilt[0] || next[1] !== mouseTilt[1]) mouseTilt = next;
+  }
+
+  function pick(e: MouseEvent) {
+    const key = stage?.pick(e.clientX, e.clientY);
+    const i = key === undefined ? -1 : tiles.findIndex((t) => t.id === key);
+    if (i >= 0) onpick(i);
+  }
+
+  const tile = $derived(tiles[focused] as GameTile | undefined);
+  const hero = $derived(artUrl(tile?.hero));
+  const logo = $derived(tile?.logo && !brokenArt[tile.logo] ? artUrl(tile.logo) : undefined);
+
+  // The background shows once decoded off the main thread (a 3840 px hero takes ~120 ms,
+  // which held up the frame); the previous one stays until then, and one scrolled past
+  // within HERO_WAIT is never loaded.
+  const HERO_WAIT = 120;
+  let shownHero = $state<string>();
+  $effect(() => {
+    const url = hero;
+    if (!url) {
+      shownHero = undefined;
+      return;
+    }
+    let live = true;
+    const timer = setTimeout(() => {
+      const img = new Image();
+      img.src = url;
+      img.decode().then(
+        () => live && (shownHero = url),
+        () => live && (shownHero = undefined),
+      );
+    }, HERO_WAIT);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  });
+  /** The details panel is up (it goes once Play is pressed). */
+  const details = $derived(!!tile && tile.id === selected && !playing && !discOut);
+
+  /** The store trailer behind the details: muted, looping, once they have been open a
+   *  moment (passing through the details fetches nothing); it fades in when it plays. */
+  const TRAILER_WAIT = 1200;
+  /** A trailer is playing: the background art makes way for it. */
+  let trailerOn = $state(false);
+  function trailer(video: HTMLVideoElement, manifest: string) {
+    let stop = () => {};
+    const timer = setTimeout(() => (stop = playTrailer(video, manifest)), TRAILER_WAIT);
+    const show = () => {
+      video.classList.add("on");
+      trailerOn = true;
+    };
+    video.addEventListener("playing", show);
+    return {
+      destroy() {
+        clearTimeout(timer);
+        video.removeEventListener("playing", show);
+        stop();
+        trailerOn = false;
+      },
+    };
+  }
+  const facts = $derived(
+    [tile?.about?.developer, tile?.about?.released?.match(/\d{4}/)?.[0], tile?.about?.genres?.join(", ")]
+      .filter(Boolean)
+      .join(" · "),
+  );
+  const meta = $derived(
+    // Nothing while its disc is out: the animation says starting, running or closing.
+    tile && playing !== tile.id
+      ? [
+          STORE[tile.source],
+          !tile.installed && "Not installed",
+          tile.update_pending && "Update pending",
+          tile.hidden && "Hidden",
+          playtimeLabel(tile.playtime_secs),
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : "",
+  );
+</script>
+
+<svelte:window onmousemove={onMouseMove} />
+
+<div
+  class={[
+    "stage",
+    layout,
+    playing && "playing",
+    ((tile && tile.id === selected) || discOut) && "lowered",
+    !motion.cases && "still",
+    hidden && "gone",
+  ]}
+  style:--logo-scale={logoSize / 100}
+>
+  {#key shownHero}
+    {#if shownHero && !trailerOn}
+      <img
+        class="hero"
+        src={shownHero}
+        alt=""
+        decoding="async"
+        transition:fade={{ duration: motion.fades ? 400 : 0 }}
+        onerror={(e) => ((e.currentTarget as HTMLImageElement).hidden = true)}
+      />
+    {/if}
+  {/key}
+
+  {#if details && tile?.about?.trailer && motion.trailers}
+    <video
+      class="trailer"
+      muted
+      loop
+      playsinline
+      use:trailer={tile.about.trailer}
+      style:transition={motion.fades ? null : "none"}
+      out:fade={{ duration: motion.fades ? 300 : 0 }}
+    ></video>
+  {/if}
+
+  <div class="floor" bind:this={floor}></div>
+  <!-- Mouse picking only; the pad drives focus through the agent. -->
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <canvas bind:this={canvas} onclick={pick}></canvas>
+
+  {#snippet name(t: GameTile)}
+    <h2>
+      {#if logo}<img
+          class="logo"
+          src={logo}
+          alt={t.title}
+          decoding="async"
+          onload={(e) => {
+            const img = e.currentTarget as HTMLImageElement;
+            img.style.setProperty("--ar", String(img.naturalWidth / img.naturalHeight));
+          }}
+          onerror={() => onbroken(t.logo!)}
+        />{:else}{t.title}{/if}
+    </h2>
+  {/snippet}
+
+  {#if tile && details}
+    <section class="details" transition:fly={{ x: 60, duration: motion.fades ? 350 : 0 }}>
+      {@render name(tile)}
+      <p class="meta">{meta}</p>
+      {#if facts}<p class="facts">{facts}</p>{/if}
+      {#if tile.about?.summary}<p class="summary">{tile.about.summary}</p>{/if}
+      {#if shots && tile.about?.screenshots?.length}
+        <div class="shots">
+          {#each tile.about.screenshots.slice(0, 4) as shot (shot)}
+            <!-- The store's small copy of the same screenshot. -->
+            <img
+              src={shot.replace(".1920x1080.", ".600x338.")}
+              alt=""
+              decoding="async"
+              onerror={(e) => ((e.currentTarget as HTMLImageElement).hidden = true)}
+            />
+          {/each}
+        </div>
+      {/if}
+      {@render actions?.(tile)}
+    </section>
+  {:else if (tile && tile.id !== selected) || playing}
+    <div class="info">
+      {@render name(tile!)}
+      <p>{meta}</p>
+      {@render tools?.(tile!)}
+    </div>
+  {/if}
+</div>
+
+<style>
+  /* Registered, so a change of floor glides (the stage follows the .floor element). */
+  @property --floor {
+    syntax: "<length-percentage>";
+    inherits: true;
+    initial-value: 76%;
+  }
+
+  .stage {
+    --floor: 76%;
+    transition: --floor 450ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    /* One cool spotlight from above onto a black mirror floor. */
+    background: radial-gradient(ellipse 70% 62% at 50% 24%, var(--spotlight), #0a0e16 62%, #040507);
+  }
+
+  .stage::before {
+    content: "";
+    position: absolute;
+    inset: var(--floor) 0 0;
+    background: linear-gradient(transparent, rgb(0 0 0 / 0.55) 30%, #000);
+  }
+
+  /* Room for the title and the bottom button hints under the cases. */
+  .coverflow {
+    /* The same whatever the input: the A / B legend sits on the icons' line. */
+    --floor: 71%;
+  }
+
+  /* Details (and the start from there): no hints under the case, so it stands lower. */
+  .stage.lowered {
+    --floor: 73%;
+  }
+
+  .stage.still {
+    transition: none;
+  }
+
+  .stage.gone {
+    visibility: hidden;
+  }
+
+  .hero {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    opacity: 0.28;
+    mask-image: linear-gradient(#000 25%, transparent 78%);
+  }
+
+  .trailer {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    opacity: 0;
+    transition: opacity 0.9s ease;
+    mask-image: linear-gradient(#000 25%, transparent 78%);
+  }
+
+  .trailer:global(.on) {
+    opacity: 0.35;
+  }
+
+  /* From the top down to the floor line: its height is the floor, and a resize tells the
+     stage when the floor moves. */
+  .floor {
+    position: absolute;
+    top: 0;
+    height: var(--floor);
+  }
+
+  canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  .info {
+    position: absolute;
+    left: 5vw;
+    right: 5vw;
+    /* Above the bottom button hints when they are there. */
+    bottom: 4vh;
+    text-align: center;
+  }
+
+  .info h2 {
+    margin: 0;
+    font-size: 4.4vh;
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: clip;
+    text-overflow: ellipsis;
+    text-shadow: 0 0.3vh 1.2vh rgb(0 0 0 / 0.8);
+  }
+
+  /* Logos get about the same area (--logo-size squared): a wide logo sits lower, a
+     stacked one taller, so they read as one size. --ar is set when the image loads. */
+  .info .logo {
+    --logo-size: calc(12vh * var(--logo-scale));
+    height: calc(var(--logo-size) / sqrt(var(--ar, 4)));
+    /* Capped, so a tall logo stays clear of the case above it. */
+    max-height: min(calc(var(--logo-size) * 0.75), 9vh);
+    max-width: calc(36vw * var(--logo-scale));
+    vertical-align: middle;
+    object-fit: contain;
+    filter: drop-shadow(0 0.3vh 1.2vh rgb(0 0 0 / 0.8));
+  }
+
+  .info p {
+    margin: 0.8vh 0 0;
+    min-height: 3vh;
+    font-size: 2.4vh;
+    color: var(--ink-muted);
+  }
+
+  .shelf .info {
+    top: 19vh;
+    bottom: auto;
+    left: auto;
+    width: 44vw;
+    text-align: right;
+  }
+
+  .shelf .logo {
+    --logo-size: calc(16vh * var(--logo-scale));
+  }
+
+  .shelf .info h2 {
+    font-size: 5.6vh;
+    line-height: 1.1;
+    white-space: normal;
+    text-wrap: balance;
+  }
+
+  .wall .info {
+    right: auto;
+    max-width: 60vw;
+    text-align: left;
+  }
+
+  /* Details: beside the case (centred at 24% of the width, ~21vh half wide; see the
+     stage's DETAILS_AT), up to the right edge, and level with the case's middle (it is
+     about 50vh tall on the floor): more text grows the block up and down alike. */
+  .details {
+    position: absolute;
+    left: calc(24% + 26vh);
+    right: 6vw;
+    max-width: 100vh;
+    top: calc(var(--floor) - 25vh - 40vh);
+    height: 80vh;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 1.6vh;
+  }
+
+  /* A fixed box for the logo or title, so the lines under it always start at the same
+     height, whatever the logo's shape. */
+  /* A logo's drop shadow reaches past its box: clipped there it showed a hard edge. */
+  h2:has(> .logo) {
+    overflow-clip-margin: 3vh;
+  }
+
+  .details h2 {
+    height: 17vh;
+    margin: 0 0 1vh;
+    display: flex;
+    align-items: flex-end;
+    overflow: clip;
+    font-size: 6vh;
+    line-height: 1.1;
+    font-weight: 700;
+    text-wrap: balance;
+    text-shadow: 0 0.3vh 1.2vh rgb(0 0 0 / 0.8);
+  }
+
+  /* About the same area for every logo (as under the cases), within the box. */
+  .details .logo {
+    --logo-size: calc(22vh * var(--logo-scale));
+    height: min(100%, calc(var(--logo-size) / sqrt(var(--ar, 4))));
+    max-width: min(100%, calc(60vh * var(--logo-scale)));
+    object-fit: contain;
+    object-position: left bottom;
+    filter: drop-shadow(0 0.3vh 1.2vh rgb(0 0 0 / 0.8));
+  }
+
+  .details p {
+    margin: 0;
+  }
+
+  .details .meta,
+  .details .facts {
+    font-size: 2.4vh;
+    color: var(--ink-muted);
+  }
+
+  .details .summary {
+    margin-top: 1.4vh;
+    font-size: 2.7vh;
+    line-height: 1.5;
+    color: #dde1ea;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 6;
+    line-clamp: 6;
+    overflow: hidden;
+    text-wrap: pretty;
+  }
+
+  .details .shots {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 1vw;
+    margin-top: 1vh;
+  }
+
+  .details .shots img {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+    border-radius: 0.8vh;
+    box-shadow: 0 0.4vh 1.6vh rgb(0 0 0 / 0.5);
+  }
+
+  .details :global(.hints) {
+    margin: 3vh 0 0;
+    justify-content: flex-start;
+    font-size: 2.4vh;
+    opacity: 0.9;
+  }
+
+  /* Starting a game: its open case in the middle, the title under it. */
+  .playing .info {
+    top: auto;
+    bottom: 4vh;
+    left: 5vw;
+    right: 5vw;
+    width: auto;
+    max-width: none;
+    text-align: center;
+  }
+</style>

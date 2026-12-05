@@ -1,0 +1,28 @@
+# sofalauncher.com: the static site in site/ (Vite + Svelte). The demo imports the launcher's
+# 3D stage from crates/shell/src, so the whole repo is checked out but only site/ is installed.
+[build]
+  base = "site"
+  command = "npm ci && npm run build"
+  publish = "dist"
+  # Skip builds when neither the site nor the shared stage code changed. A build without
+  # cache (the first one) has CACHED_COMMIT_REF == COMMIT_REF, so it must always build.
+  ignore = "[ \"$CACHED_COMMIT_REF\" != \"$COMMIT_REF\" ] && git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- . ../crates/shell/src/stage.ts ../crates/shell/src/grid.ts ../crates/shell/src/library.ts ../netlify.toml"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+# Hashed build output: cache forever.
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=(), interest-cohort=()"
+    X-Frame-Options = "DENY"
+    Content-Security-Policy = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'none'"
+    Strict-Transport-Security = "max-age=31536000; includeSubDomains"

@@ -1,0 +1,23 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/core",
+    "crates/agent",
+    "crates/logon",
+    "crates/tv",
+    "crates/input",
+    "crates/osk",
+    "crates/shell/src-tauri",
+    "crates/setup",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-only"
+
+# sofa runs all day: one optimised build of the whole program (slower to build, leaner to run).
+[profile.release]
+lto = true
+codegen-units = 1

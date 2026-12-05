@@ -1,0 +1,6 @@
+<svg width="64" height="64" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+  <defs/>
+  <g>
+    <path stroke="none" fill="#FFFFFF" fill-rule="evenodd" d="M 44 10 L 36 10 Q 26.05 10 19.05 17 12 24.05 12 33.95 L 12 46 Q 12 54 20 54 L 44 54 Q 52 54 52 46 L 52 18 Q 52 10 44 10 M 19 33 L 28 33 19 43 19 47 32 47 32 44 23 44 32 34 32 30 19 30 19 33 M 35 34 L 38 34 38 44 46 44 46 47 35 47 Z"/>
+  </g>
+</svg>

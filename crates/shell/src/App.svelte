@@ -1,0 +1,2569 @@
+<script lang="ts">
+  // Launcher: the game library from sofa-agent as a 3D carousel of cases, driven by `nav`
+  // events. In a browser, where a mock library stands in for the agent, the keyboard does
+  // the same: arrows, Enter (play), Escape (close), F (favourite), H (hide/unhide),
+  // S (show hidden), V (view), L (layout), P (controller), A (art), O (settings), R (rescan),
+  // G (Guide overlay), / (search; then type, Enter done, Escape cancel). In the case editor
+  // / searches SteamGridDB under another name; on its Cover tab O adjusts the cover: arrows
+  // move it, V / S zoom, P fill, Enter saves.
+  import { tick, untrack } from "svelte";
+  import {
+    DEFAULT_SETTINGS,
+    artUrl,
+    hideWindow,
+    closeGame,
+    overlayPainted,
+    launch,
+    mockOverlay,
+    onArt,
+    onLibrary,
+    setDemo,
+    onOverlay,
+    onNav,
+    onPad,
+    onScanning,
+    onSettings,
+    onTilt,
+    rescan,
+    setDirectPad,
+    setFavorite,
+    setHidden,
+    toAgent,
+    type ArtChoices,
+    type ArtKind,
+    type Overlay,
+    type KeyAction,
+    type PadStyle,
+    type PowerMode,
+    type Motion,
+    type Settings,
+    type UpdateState,
+    onUpdate,
+  } from "./agent";
+  import { fade, fly } from "svelte/transition";
+  import { isTauri } from "@tauri-apps/api/core";
+  import { getCurrentWindow } from "@tauri-apps/api/window";
+  import type { LucideIcon } from "@lucide/svelte";
+  import ArrowLeftIcon from "@lucide/svelte/icons/arrow-left";
+  import CheckIcon from "@lucide/svelte/icons/check";
+  import ChevronLeftIcon from "@lucide/svelte/icons/chevron-left";
+  import ChevronRightIcon from "@lucide/svelte/icons/chevron-right";
+  import CropIcon from "@lucide/svelte/icons/crop";
+  import DeleteIcon from "@lucide/svelte/icons/delete";
+  import DownloadIcon from "@lucide/svelte/icons/download";
+  import HardDriveIcon from "@lucide/svelte/icons/hard-drive";
+  import LibraryIcon from "@lucide/svelte/icons/library";
+  import TrashIcon from "@lucide/svelte/icons/trash";
+  import ExpandIcon from "@lucide/svelte/icons/expand";
+  import EyeIcon from "@lucide/svelte/icons/eye";
+  import EyeOffIcon from "@lucide/svelte/icons/eye-off";
+  import GalleryHorizontalIcon from "@lucide/svelte/icons/gallery-horizontal";
+  import GalleryHorizontalEndIcon from "@lucide/svelte/icons/gallery-horizontal-end";
+  import Gamepad2Icon from "@lucide/svelte/icons/gamepad-2";
+  import ImageIcon from "@lucide/svelte/icons/image";
+  import ImagesIcon from "@lucide/svelte/icons/images";
+  import LayoutGridIcon from "@lucide/svelte/icons/layout-grid";
+  import ListFilterIcon from "@lucide/svelte/icons/list-filter";
+  import PlayIcon from "@lucide/svelte/icons/play";
+  import RotateCcwIcon from "@lucide/svelte/icons/rotate-ccw";
+  import SearchIcon from "@lucide/svelte/icons/search";
+  import SettingsIcon from "@lucide/svelte/icons/settings";
+  import StarIcon from "@lucide/svelte/icons/star";
+  import XIcon from "@lucide/svelte/icons/x";
+  import ZoomInIcon from "@lucide/svelte/icons/zoom-in";
+  import ZoomOutIcon from "@lucide/svelte/icons/zoom-out";
+  import Carousel from "./Carousel.svelte";
+  import SettingsMenu from "./Settings.svelte";
+  import SetupPanel from "./Setup.svelte";
+  import { navSound, play, type Sound } from "./sounds";
+  import { glyph, KEY_ICON, keyLabel, tool, type Button, type Tool } from "./glyphs";
+  import { LAYOUTS, LAYOUT_LABEL, WALL_ROWS, moveFocus, moveInLayout, pointerMoved, type Layout, type Nav } from "./grid";
+  import {
+    VIEWS,
+    VIEW_LABEL,
+    canInstall,
+    caseHex,
+    hasPadChoice,
+    hexRgb,
+    hslRgb,
+    rgbHsl,
+    searchTiles,
+    shownTiles,
+    type ArtFit,
+    type CaseColor,
+    type GameTile,
+    type Rgb,
+    type View,
+  } from "./library";
+
+  /** After a launch, further launches are ignored this long (double click, key repeat). */
+  const LAUNCH_LATCH_MS = 2_000;
+  /** The disc comes out of its case and starts spinning before the launch (the agent then
+   *  shows the game); matches the stage's OPEN_S plus a moment of spin. */
+  const OPEN_MS = 1_900;
+  /** A restarted shell shows the disc spinning this long (the cover fades meanwhile). */
+  const RETURN_MS = 700;
+  const READY_LIMIT_MS = 2_000;
+  /** A disc that is out goes back in after this long if the launcher never hides. */
+  const START_TIMEOUT_MS = 45_000;
+  /** The mouse cursor hides again after this long without moving. */
+  const CURSOR_IDLE_MS = 3_000;
+
+  let games = $state<GameTile[]>([]);
+  let loaded = $state(false);
+  /** Set only from the agent's scanning messages. */
+  let scanning = $state(false);
+  let padStyle = $state<PadStyle>("xbox");
+  let vigemMissing = $state(false);
+  let padConnected = $state(false);
+  /** The agent's settings have arrived (before that the defaults stand in). */
+  let settingsSeen = $state(false);
+  let settings = $state<Settings>(DEFAULT_SETTINGS);
+  /** Keyboard and mouse in use: no controller connected, or they were used last. Hints
+   *  then show keys. */
+  let keys = $state(true);
+  /** Button glyphs: keys, else the menu's choice, else the connected pad's. */
+  const style = $derived(keys ? "keyboard" : (settings.ui.glyphs ?? padStyle));
+  /** Windows' animation effects are off: no motion at all. */
+  const osStill = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  /** Settings menu (Y) open. */
+  let menu = $state(false);
+  let menuPanel = $state<SettingsMenu>();
+  // Pad/keyboard navigation hides the mouse cursor until the mouse really moves.
+  let cursorHidden = $state(true);
+  // CSS `cursor: none` only applies once Windows sees the mouse move; hide the OS cursor
+  // directly so a still cursor disappears too.
+  $effect(() => {
+    const visible = !cursorHidden;
+    if (isTauri()) void getCurrentWindow().setCursorVisible(visible).catch(() => {});
+  });
+  let lastMouse = { x: -1, y: -1 };
+  let cursorTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function onMouseMove(event: MouseEvent) {
+    // Chromium also fires mousemove when content shifts under a still cursor.
+    if (event.screenX === lastMouse.x && event.screenY === lastMouse.y) return;
+    const first = lastMouse.x < 0;
+    lastMouse = { x: event.screenX, y: event.screenY };
+    if (first) return;
+    awake();
+    showCursor();
+    // The still wall scrolls while the cursor rests at its left or right edge (under the header).
+    const x = event.clientX / innerWidth;
+    wallEdge = event.clientY > innerHeight * 0.12 ? (x < WALL_EDGE ? -1 : x > 1 - WALL_EDGE ? 1 : 0) : 0;
+  }
+
+  /** The edge strips that scroll the wall, as a fraction of the width, and one column's time. */
+  const WALL_EDGE = 0.06;
+  const WALL_EDGE_MS = 280;
+  let wallEdge = $state<-1 | 0 | 1>(0);
+  $effect(() => {
+    const dir = wallEdge;
+    if (!dir || !wallStill || cursorHidden || selected || playing || overlay || menu || picker || fitEdit || typing) return;
+    const timer = setInterval(() => shiftWall(dir), WALL_EDGE_MS);
+    return () => clearInterval(timer);
+  });
+
+  /** The mouse is in use: cursor shown (until it rests), hints as keys. */
+  function showCursor() {
+    keys = true;
+    cursorHidden = false;
+    clearTimeout(cursorTimer);
+    cursorTimer = setTimeout(() => (cursorHidden = true), CURSOR_IDLE_MS);
+  }
+
+  /** What each pad button does (as the agent sends them; Y is Settings, View is Hide). */
+  const BUTTON_NAV: Record<Button, Nav> = {
+    south: "accept",
+    east: "back",
+    west: "west",
+    north: "settings",
+    lb: "left_shoulder",
+    rb: "right_shoulder",
+    ls: "layout",
+    rs: "art",
+    rt: "search",
+    lt: "installed",
+    start: "menu",
+    select: "view",
+  };
+
+  /** Clicks on an action button or a button hint (or a key drawn on its own, e.g. LB/RB
+   *  beside tabs) press that button: everything the pad does, the mouse can too. */
+  function onClick(event: MouseEvent) {
+    const target = event.target as Element;
+    const hint = target.closest(".hints > span");
+    const keyEl = target.closest("[data-b]") ?? [...(hint?.querySelectorAll("[data-b]") ?? [])].at(-1);
+    const b = keyEl?.getAttribute("data-b") as Button | null;
+    if (!b) return;
+    keys = true;
+    handleNav(BUTTON_NAV[b]);
+    showCursor();
+  }
+
+  /** Right click (and the mouse's back button) is Back. */
+  function onContextMenu(event: MouseEvent) {
+    event.preventDefault();
+    keys = true;
+    handleNav("back");
+    showCursor();
+  }
+
+  function onMouseUp(event: MouseEvent) {
+    if (event.button !== 3) return;
+    event.preventDefault();
+    keys = true;
+    handleNav("back");
+    showCursor();
+  }
+
+  // The wheel moves through cases (sideways in the rows, down the wall), lists and
+  // screenshots, and zooms a cover being adjusted. One step per notch.
+  const WHEEL_STEP = 100;
+  let wheeled = 0;
+  function onWheel(event: WheelEvent) {
+    event.preventDefault();
+    const d = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+    wheeled += event.deltaMode === WheelEvent.DOM_DELTA_LINE ? d * 33 : d;
+    if (Math.abs(wheeled) < WHEEL_STEP) return;
+    const on = wheeled > 0;
+    wheeled = 0;
+    const library = !overlay && !menu && !picker && !selected && !typing;
+    // On the (still) wall the wheel shifts it a column, as left/right do.
+    const nav: Nav = fitEdit
+      ? on ? "left_shoulder" : "right_shoulder"
+      : shots || library
+        ? on ? "right" : "left"
+        : on ? "down" : "up";
+    keys = true;
+    zone = "games";
+    handleNav(nav);
+    showCursor();
+  }
+  $effect(() => {
+    // Not passive: the page itself must not scroll.
+    addEventListener("wheel", onWheel, { passive: false });
+    return () => removeEventListener("wheel", onWheel);
+  });
+  /** Show hidden games too (so they can be un-hidden). */
+  let showHidden = $state(false);
+  /** Focus follows the game, not the slot, so library updates do not move it. */
+  let focusedId = $state<string | undefined>(undefined);
+  /** Art files (by path) that failed to load fall back to the generated tile. */
+  let brokenArt = $state<Record<string, true>>({});
+  let now = $state(new Date());
+  let launchingUntil = 0;
+  /** The game whose details are open (A on a case): its case stands alone, Play starts it. */
+  let selected = $state<string>();
+  /** The game being started: its case opens and the disc spins until the game takes over. */
+  let playing = $state<string>();
+  /** `playing` was taken over from before this shell started: its disc is already out. */
+  let restored = $state(false);
+  let carousel = $state<ReturnType<typeof Carousel>>();
+  /** The agent was asked to start `playing` (the disc is out). */
+  let launched = false;
+  /** The started game has the focus: the stage sleeps. */
+  let gameUp = $state(false);
+  /** The agent showed a Guide menu and the game has not ended. Also true in a shell started
+   *  again mid-game, which has no `playing`. */
+  let midGame = $state(false);
+  let launchTimer: ReturnType<typeof setTimeout> | undefined;
+  let startTimer: ReturnType<typeof setTimeout> | undefined;
+  let launches = 0;
+
+  /** Sort order / view (LB) and carousel arrangement (L3); they start as set in Settings. */
+  let view = $state<View>(DEFAULT_SETTINGS.ui.default_view);
+  let layout = $state<Layout>(DEFAULT_SETTINGS.ui.default_layout);
+  /** The Display settings with the current layout's own look over them. */
+  const ui = $derived.by(() => {
+    const own = Object.entries(settings.ui.layouts?.[layout] ?? {}).filter(([, v]) => v !== null);
+    return { ...settings.ui, ...Object.fromEntries(own) } as Settings["ui"];
+  });
+  const motion = $derived<Motion>({
+    cases: !osStill && settings.ui.case_motion,
+    disc: !osStill && settings.ui.disc_animation,
+    glint: !osStill && ui.glint,
+    fades: !osStill && settings.ui.fades,
+    trailers: !osStill && settings.ui.trailers,
+  });
+  /** Search (RT): `query` filters the carousel; the letter board is up while `typing`. */
+  let query = $state("");
+  let typing = $state(false);
+  let keyFocus = $state(0);
+  /** Focus before the search opened, for cancel. */
+  let beforeSearch: string | undefined;
+  /** The library as shown: games not installed only when Settings says so. */
+  const shown = $derived(settings.ui.show_uninstalled ? games : games.filter((g) => g.installed));
+  const tiles = $derived(searchTiles(shownTiles(shown, showHidden, view), query));
+  /** Right-stick tilt of the focused case, percent. */
+  let tilt = $state<[number, number]>([0, 0]);
+  const focused = $derived(
+    Math.max(
+      0,
+      tiles.findIndex((t) => t.id === focusedId),
+    ),
+  );
+  const visibleCount = $derived(shown.filter((g) => !g.hidden).length);
+  const hiddenCount = $derived(shown.length - visibleCount);
+  const installedCount = $derived(shown.filter((g) => !g.hidden && g.installed).length);
+  const focusedTile = $derived(tiles[focused] as GameTile | undefined);
+
+  /** With the keyboard and mouse the wall stands still at this column: hovering only
+   *  brings a case forward, left/right shift the wall a column. A pad turns it to the
+   *  focus. */
+  let wallCol = $state(0);
+  const LAYOUT_ICON: Record<Layout, LucideIcon> = {
+    coverflow: GalleryHorizontalIcon,
+    shelf: GalleryHorizontalEndIcon,
+    wall: LayoutGridIcon,
+  };
+
+  /** Columns either side of the middle that are on screen. */
+  const WALL_SEEN = 4;
+  const wallStill = $derived(keys && layout === "wall");
+  $effect(() => {
+    const col = Math.floor(focused / WALL_ROWS);
+    // The focus jumped out of sight (search, view change, home): the wall follows it.
+    if (!wallStill || Math.abs(col - wallCol) > WALL_SEEN) wallCol = col;
+  });
+
+  /** Shift the still wall a column (`dir`), the focus with it so the same spot stays in front. */
+  function shiftWall(dir: 1 | -1) {
+    const last = Math.floor((tiles.length - 1) / WALL_ROWS);
+    const col = Math.max(0, Math.min(last, wallCol + dir));
+    if (col === wallCol) return;
+    wallCol = col;
+    focusIndex(Math.max(0, Math.min(tiles.length - 1, focused + dir * WALL_ROWS)));
+  }
+  const time = $derived(
+    now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: settings.ui.clock === "h12" }),
+  );
+
+  function focusIndex(index: number) {
+    focusedId = tiles[index]?.id;
+  }
+
+  /** Start focus: the middle case in coverflow (as many tucked away on each side), else the first. */
+  function home() {
+    focusIndex(layout === "coverflow" ? Math.floor((tiles.length - 1) / 2) : 0);
+    // A disc that is out keeps its case in view (the library can arrive after it).
+    if (playing) focusedId = playing;
+  }
+
+  const sound = (s: Sound | undefined) => settings.ui.sounds && play(s, settings.ui.volume);
+
+  function tryLaunch(tile: GameTile | undefined) {
+    if (!tile || !canInstall(tile)) return;
+    const t = performance.now();
+    if (t < launchingUntil) return;
+    launchingUntil = t + LAUNCH_LATCH_MS;
+    sound("launch");
+    const id = tile.id;
+    // Not installed: the store takes over, no disc to spin.
+    if (!tile.installed) return void launch(id);
+    playing = id;
+    restored = false;
+    launched = false;
+    const n = ++launches;
+    clearTimeout(launchTimer);
+    launchTimer = setTimeout(() => {
+      launched = true;
+      void launch(id);
+    }, motion.disc ? OPEN_MS : 0);
+    // ponytail: the agent sends no "launch failed"; the case just closes after the timeout
+    // (unless the game came up and took the focus).
+    clearTimeout(startTimer);
+    startTimer = setTimeout(() => n === launches && (playing = undefined), START_TIMEOUT_MS);
+  }
+
+  /** Back during the opening: the disc goes back in and the details stay (too late once
+   *  the game was started). */
+  function cancelPlay() {
+    clearTimeout(launchTimer);
+    playing = undefined;
+    launchingUntil = 0;
+  }
+
+  /** A restarted shell after a game: once the cases are drawn, have the agent lift its
+   *  cover screen, then put the disc back. */
+  async function putBack() {
+    const until = performance.now() + READY_LIMIT_MS;
+    do await new Promise((done) => setTimeout(done, 50));
+    while (!carousel?.drawn() && performance.now() < until);
+    void toAgent({ type: "ready" });
+    setTimeout(endPlay, RETURN_MS);
+  }
+
+  /** The game took over (or ended): the disc goes back in and the library is next. */
+  function endPlay() {
+    clearTimeout(launchTimer);
+    clearTimeout(startTimer);
+    launched = false;
+    gameUp = false;
+    playing = undefined;
+    selected = undefined;
+  }
+
+  function detailsNav(nav: Nav) {
+    const tile = tiles[focused];
+    if (tile?.id !== selected) {
+      selected = undefined;
+      return;
+    }
+    if (nav === "accept") tryLaunch(tile);
+    else if (nav === "west" && tile.installed && tile.uninstall) askUninstall(tile.id);
+    else if (nav === "back") selected = undefined;
+    else if (nav === "menu") void setFavorite(tile.id, !tile.favorite);
+    else if (nav === "settings" && tile.about?.screenshots?.length) shots = { list: tile.about.screenshots, at: 0 };
+  }
+
+  /** Uninstall asks for a second press within this long. */
+  const UNINSTALL_ASK_MS = 4_000;
+  let uninstallAsk = $state<string>();
+  let uninstallTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** First press asks, the second hands the game to its uninstaller (which asks again). */
+  function askUninstall(id: string) {
+    clearTimeout(uninstallTimer);
+    if (uninstallAsk === id) {
+      uninstallAsk = undefined;
+      void toAgent({ type: "uninstall", game_id: id });
+      return;
+    }
+    uninstallAsk = id;
+    uninstallTimer = setTimeout(() => (uninstallAsk = undefined), UNINSTALL_ASK_MS);
+  }
+
+  /** The details' screenshots full screen (Y): left / right or LB / RB browse. */
+  let shots = $state<{ list: string[]; at: number }>();
+
+  function shotsNav(s: { list: string[]; at: number }, nav: Nav) {
+    const n = s.list.length;
+    switch (nav) {
+      case "left":
+      case "left_shoulder":
+        s.at = (s.at + n - 1) % n;
+        return;
+      case "right":
+      case "right_shoulder":
+        s.at = (s.at + 1) % n;
+        return;
+      case "back":
+      case "settings":
+      case "accept":
+        shots = undefined;
+    }
+  }
+
+  function toggleHidden(tile: GameTile | undefined) {
+    if (!tile) return;
+    const hide = !tile.hidden;
+    if (hide && !showHidden) {
+      // The tile is about to disappear: keep the focus on its neighbour.
+      focusedId = (tiles[focused + 1] ?? tiles[focused - 1])?.id;
+    }
+    void setHidden(tile.id, hide);
+  }
+
+  /** A newer sofa found by the agent: a dot on the Settings icon until it is installed (the
+   *  agent then finds none newer). */
+  let update = $state<UpdateState>();
+  $effect(() => onUpdate((u) => (update = u)));
+
+  /** A switch just made (view, layout, filter, controller), fading in and out bottom right.
+   *  `n` restarts the fade when the same text comes again. */
+  let notice = $state<{ text: string; n: number }>();
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  const NOTICE_MS = 1600;
+  function notify(text: string) {
+    notice = { text, n: (notice?.n ?? 0) + 1 };
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => (notice = undefined), NOTICE_MS);
+  }
+
+  function nextView() {
+    view = VIEWS[(VIEWS.indexOf(view) + 1) % VIEWS.length];
+    notify(VIEW_LABEL[view]);
+    home();
+  }
+
+  function nextLayout() {
+    layout = LAYOUTS[(LAYOUTS.indexOf(layout) + 1) % LAYOUTS.length];
+    notify(LAYOUT_LABEL[layout]);
+  }
+
+  function toggleShowHidden() {
+    showHidden = !showHidden;
+    notify(showHidden ? "Hidden games" : "Games");
+    if (!tiles.some((t) => t.id === focusedId)) home();
+  }
+
+  function toggleUninstalled() {
+    const all = !settings.ui.show_uninstalled;
+    notify(all ? "All games" : "Installed games");
+    void toAgent({ type: "set_setting", path: "/ui/show_uninstalled", value: all });
+  }
+
+  // --- Search: a letter board for the pad; a keyboard types directly ---
+  const KEYS = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890", " ", "⌫", "Done"];
+  const KEY_COLUMNS = 13;
+  const QUERY_MAX = 30;
+
+  function openSearch() {
+    beforeSearch = focusedId;
+    typing = true;
+  }
+
+  /** Done keeps the filter; cancel (or done with nothing typed) drops it and the focus goes back. */
+  function closeSearch(keep: boolean) {
+    typing = false;
+    if (keep && query.trim()) return;
+    query = "";
+    focusedId = beforeSearch;
+  }
+
+  /** `text` with `key` typed: lower case, capped, no leading or double spaces. */
+  function typed(text: string, key: string): string {
+    if (text.length >= QUERY_MAX || (key === " " && (!text || text.endsWith(" ")))) return text;
+    return text + key.toLowerCase();
+  }
+
+  function typeText(text: string) {
+    query = typed(query, text);
+    home();
+  }
+
+  function backspace() {
+    query = query.slice(0, -1);
+    home();
+  }
+
+  /** What a letter board types into: the library search or the case editor's search. */
+  type Board = { type: (key: string) => void; del: () => void; done: () => void; cancel: () => void };
+  const searchBoard: Board = {
+    type: typeText,
+    del: backspace,
+    done: () => closeSearch(true),
+    cancel: () => closeSearch(false),
+  };
+
+  function boardNav(board: Board, nav: Nav) {
+    switch (nav) {
+      case "accept": {
+        const k = KEYS[keyFocus];
+        if (k === "⌫") board.del();
+        else if (k === "Done") board.done();
+        else board.type(k);
+        return;
+      }
+      case "west":
+        board.del();
+        return;
+      case "menu":
+      case "search":
+        board.done();
+        return;
+      case "back":
+        board.cancel();
+        return;
+      default:
+        keyFocus = moveFocus(keyFocus, nav, KEYS.length, KEY_COLUMNS);
+    }
+  }
+
+  // --- Guide overlay (mid-game menu) ---
+  let overlay = $state<Overlay | undefined>(undefined);
+  let overlayFocus = $state(0);
+  const POWER_MODES: PowerMode[] = ["efficiency", "balanced", "performance"];
+  const POWER_LABEL: Record<PowerMode, string> = {
+    efficiency: "Best efficiency",
+    balanced: "Balanced",
+    performance: "Best performance",
+  };
+  /** `group`: a heading over this row; `value`: shown on the right. */
+  type OverlayItem = { label: string; run: () => void; group?: string; value?: string };
+  const overlayItems = $derived.by((): OverlayItem[] => {
+    const mode = overlay?.power_mode;
+    return [
+      { label: "Resume", run: resume, group: "Game" },
+      {
+        label: "Close game",
+        // The game gets the front: some ask to confirm in their own menu. sofa is the
+        // backdrop behind it; the disc goes back in when the agent says the game is gone.
+        run: () => void closeGame().then(() => (overlay = undefined)),
+      },
+      {
+        label: "Library",
+        // The game keeps running: so does its disc. A or B goes back to it.
+        run: () => (overlay = undefined),
+      },
+      ...(mode
+        ? [
+            {
+              label: "Power mode",
+              value: POWER_LABEL[mode],
+              group: "PC",
+              run: () => {
+                const next = POWER_MODES[(POWER_MODES.indexOf(mode) + 1) % POWER_MODES.length];
+                void toAgent({ type: "set_power_mode", mode: next });
+              },
+            },
+          ]
+        : []),
+      { label: "Swap display", run: () => void toAgent({ type: "swap_display" }), group: mode ? undefined : "PC" },
+      { label: "Sleep", run: () => void toAgent({ type: "power", action: "sleep" }), group: "Power" },
+      { label: "Restart", run: () => void toAgent({ type: "power", action: "restart" }) },
+      { label: "Shut down", run: () => void toAgent({ type: "power", action: "shut_down" }) },
+    ];
+  });
+
+  /** Back to the game: the shell hides and the game comes to the front. The menu goes only
+   *  once hidden, or the library shows for a frame. */
+  async function resume() {
+    await hideWindow();
+    overlay = undefined;
+  }
+
+  function overlayNav(nav: Nav) {
+    const count = overlayItems.length;
+    if (nav === "up") overlayFocus = (overlayFocus + count - 1) % count;
+    else if (nav === "down") overlayFocus = (overlayFocus + 1) % count;
+    else if (nav === "accept") overlayItems[overlayFocus]?.run();
+    else if (nav === "back") void resume();
+  }
+
+  // --- Case editor (R3): a game's cover, background and logo (Steam store and SteamGridDB
+  // choices) and its case colour ---
+  type PickerKind = ArtKind | "case";
+  const ART_KINDS: PickerKind[] = ["grid", "hero", "logo", "case"];
+  const ART_LABEL: Record<PickerKind, string> = { grid: "Cover", hero: "Background", logo: "Logo", case: "Case" };
+  /** What West puts back, per tab. */
+  const RESET_LABEL: Record<PickerKind, string> = {
+    grid: "Generated cover",
+    hero: "No background",
+    logo: "No logo",
+    case: "Automatic colour",
+  };
+  type Paint = Exclude<CaseColor, "platform">;
+  /** The case tab: preset colours, then any colour on the sliders below them. West puts the
+   *  game back on the Settings colour. */
+  const CASE_PRESETS: Paint[] = [
+    "black",
+    [118, 122, 130],
+    [236, 236, 232],
+    "red",
+    [112, 22, 34],
+    [236, 104, 20],
+    [242, 190, 0],
+    "green",
+    [0, 132, 132],
+    "blue",
+    [96, 44, 170],
+    [222, 52, 132],
+  ];
+  /** Hue, saturation, lightness: D-pad step each. */
+  const SLIDERS = [
+    { label: "Hue", max: 359, step: 6 },
+    { label: "Saturation", max: 100, step: 4 },
+    { label: "Lightness", max: 100, step: 3 },
+  ] as const;
+  /** The case tab's state: `row` 0 is the presets, then the sliders; `color` is shown and
+   *  used on A. */
+  type CasePaint = { row: number; hsl: Rgb; color: Paint };
+  /** `search`: the name SteamGridDB is asked under instead of the game's own; `draft`: the
+   *  next one, while the letter board is up. */
+  type Picker = {
+    id: string;
+    title: string;
+    kind: PickerKind;
+    art?: ArtChoices;
+    focus: number;
+    search?: string;
+    draft?: string;
+    paint?: CasePaint;
+  };
+  let picker = $state<Picker | undefined>(undefined);
+  /** What was picked since the editor opened, per tab (`null`: back to the automatic one;
+   *  left out: untouched): marks the picks. Each pick goes to the agent at once (a picture
+   *  starts downloading), so leaving the editor keeps everything. */
+  type Edits = { grid?: number | null; hero?: number | null; logo?: number | null; case?: Paint | null; fit?: ArtFit | null };
+  let edits = $state<Edits>({});
+  /** First-run setup is up until finished or skipped (Settings > System runs it again). */
+  const setup = $derived(settingsSeen && !settings.ui.setup_done && !overlay && !playing && !midGame);
+  let setupPanel = $state<ReturnType<typeof SetupPanel>>();
+
+  /** Text asked for by setup (the SteamGridDB key): the letter board, or the keyboard. */
+  let entry = $state<{ text: string; note: string; done: (text: string) => void }>();
+  const ENTRY_MAX = 64;
+  const entryBoard: Board = {
+    type: (key) => entry && (entry.text = (entry.text + key).slice(0, ENTRY_MAX)),
+    del: () => entry && (entry.text = entry.text.slice(0, -1)),
+    done: () => {
+      const e = entry;
+      entry = undefined;
+      e?.done(e.text);
+    },
+    cancel: () => (entry = undefined),
+  };
+
+  /** Pasting into the entry (a key copied from the browser). */
+  function onPaste(event: ClipboardEvent) {
+    if (!entry) return;
+    event.preventDefault();
+    entryBoard.type((event.clipboardData?.getData("text") ?? "").trim());
+  }
+
+  /** A panel is over the library: its buttons, not the library's, are the ones to press. */
+  const panel = $derived(menu || !!picker || !!shots || setup);
+  /** Thumbnails that failed to load are left out. */
+  let brokenThumbs = $state<Record<string, true>>({});
+  const pickerChoices = $derived(picker?.art?.choices.filter((c) => artUrl(c.thumb) && !brokenThumbs[c.thumb]) ?? []);
+  const pickerCount = $derived(picker?.kind === "case" ? CASE_PRESETS.length : pickerChoices.length);
+  const pickerFocus = $derived(Math.max(0, Math.min(picker?.focus ?? 0, pickerCount - 1)));
+
+  const pickerTools = $derived.by(() => {
+    const p = picker;
+    if (!p) return [];
+    const press = (nav: Nav) => () => picker && pickerNav(picker, nav);
+    return some(
+      // A placement belongs to the saved cover: a newly picked one is placed after Save.
+      p.kind === "grid" && ui.case_header && !coverComing(p.id) && !!games.find((g) => g.id === p.id)?.grid &&
+        tool("north", "Adjust", CropIcon, press("settings")),
+      p.kind === "case" && tool("south", "Use colour", CheckIcon, press("accept")),
+      tool("west", p.kind === "grid" ? "Generated cover" : p.kind === "case" ? "Automatic" : "None", RotateCcwIcon, press("west")),
+      p.kind !== "case" && tool("rt", "Search", SearchIcon, press("search")),
+      tool("east", "Done", XIcon, press("back")),
+    );
+  });
+
+  // --- Icon rows and the D-pad between them (console style) ---------------------------
+  const clampi = (i: number, n: number) => Math.max(0, Math.min(n - 1, i));
+  const some = (...xs: (Tool | false | undefined)[]) => xs.filter((t): t is Tool => !!t);
+
+  /** Where the D-pad is in the library: the games, the top bar (up from the games) or the
+   *  focused game's icons (down). */
+  let zone = $state<"games" | "bar" | "tools">("games");
+  let barAt = $state(0);
+  let toolAt = $state(0);
+  let detailAt = $state(0);
+  let pickerZone = $state<"strip" | "tools">("strip");
+  let pickerToolAt = $state(0);
+
+  const barTools = $derived(
+    some(
+      tool("rt", "Search", SearchIcon, () => libraryAction("search")),
+      tool("lb", VIEW_LABEL[view], ListFilterIcon, () => libraryAction("left_shoulder")),
+      tool("lt", settings.ui.show_uninstalled ? "All games" : "Installed games", settings.ui.show_uninstalled ? LibraryIcon : HardDriveIcon, toggleUninstalled),
+      tool("ls", LAYOUT_LABEL[layout], LAYOUT_ICON[layout], () => libraryAction("layout")),
+      tool("rb", showHidden ? "Back to games" : "Hidden games", showHidden ? ArrowLeftIcon : EyeOffIcon, () =>
+        libraryAction("right_shoulder"),
+      ),
+      { ...tool("north", "Settings", SettingsIcon, () => libraryAction("settings")), notice: !!update?.available },
+      tool("east", query ? "Clear search" : keys ? "Close · Ctrl+Alt+Home opens sofa again" : "Close", XIcon, () =>
+        libraryAction("back"),
+      ),
+    ),
+  );
+
+  const gameTools = $derived.by(() => {
+    const t = focusedTile;
+    if (!t) return [];
+    return some(
+      tool("start", t.favorite ? "Unfavourite" : "Favourite", StarIcon, () => libraryAction("menu"), t.favorite),
+      tool("select", t.hidden ? "Unhide" : "Hide", t.hidden ? EyeIcon : EyeOffIcon, () => libraryAction("view")),
+      tool("rs", "Case editor", ImageIcon, () => libraryAction("art")),
+      hasPadChoice(t) &&
+        tool(
+          "west",
+          `Controller: ${t.direct_pad ? "direct" : "as Xbox"}${t.pad_manual ? "" : " (auto)"}${vigemMissing && padStyle === "playstation" && !t.direct_pad ? " · needs ViGEmBus: winget install ViGEm.ViGEmBus" : ""}`,
+          Gamepad2Icon,
+          () => libraryAction("west"),
+        ),
+    );
+  });
+
+  const detailTools = $derived.by(() => {
+    const t = focusedTile;
+    if (!t) return [];
+    return some(
+      canInstall(t) &&
+        tool("south", t.installed ? "Play" : "Install", t.installed ? PlayIcon : DownloadIcon, () => detailsNav("accept")),
+      tool("start", t.favorite ? "Unfavourite" : "Favourite", StarIcon, () => detailsNav("menu"), t.favorite),
+      !!t.about?.screenshots?.length && tool("north", "Screenshots", ImagesIcon, () => detailsNav("settings")),
+      t.installed &&
+        t.uninstall &&
+        tool("west", uninstallAsk === t.id ? "Press again to uninstall" : "Uninstall", TrashIcon, () => detailsNav("west")),
+      tool("east", "Back", ArrowLeftIcon, () => detailsNav("back")),
+    );
+  });
+  // A game's details open on Play.
+  $effect(() => {
+    void selected;
+    detailAt = 0;
+    uninstallAsk = undefined;
+  });
+
+  /** D-pad along a row of icons: left / right move, A presses. False: not a row move. */
+  function rowNav(tools: Tool[], at: number, nav: Nav, set: (i: number) => void): boolean {
+    if (nav === "left" || nav === "right") {
+      set(clampi(clampi(at, tools.length) + (nav === "left" ? -1 : 1), tools.length));
+      return true;
+    }
+    if (nav === "accept") {
+      tools[clampi(at, tools.length)]?.run();
+      return true;
+    }
+    return false;
+  }
+
+  /** Art found since the editor opened, per game, kind and search (`undefined`: asked, no
+   *  answer yet): switching tabs shows it at once. Dropped when the editor closes, so the
+   *  next open looks again. */
+  let artFound = new Map<string, ArtChoices | undefined>();
+  const artKey = (id: string, kind: ArtKind, search?: string) => `${id}\n${kind}\n${search ?? ""}`;
+  $effect(() => {
+    if (!picker && !fitFrom) artFound = new Map();
+  });
+
+  /** Ask for all three kinds at once (the agent looks them up side by side). */
+  function findArt(id: string, search?: string) {
+    for (const kind of ["grid", "hero", "logo"] as const) {
+      const key = artKey(id, kind, search);
+      if (artFound.has(key)) continue;
+      artFound.set(key, undefined);
+      void toAgent({ type: "find_art", game_id: id, kind, search });
+    }
+  }
+
+  function openPicker(game: { id: string; title: string; search?: string } | undefined, kind: PickerKind) {
+    if (!game) return;
+    if (!picker) {
+      pickerZone = "strip";
+      edits = {};
+    }
+    const { id, title, search } = game;
+    findArt(id, search);
+    if (kind === "case") {
+      const tile = games.find((g) => g.id === id);
+      const own = edits.case !== undefined ? (edits.case ?? ui.case_color) : (tile?.case_color ?? ui.case_color);
+      const color: Paint = own !== "platform" ? own : tile?.source === "xbox" ? "green" : "black";
+      const hex = caseHex(color);
+      const focus = Math.max(0, CASE_PRESETS.findIndex((c) => caseHex(c) === hex));
+      picker = { id, title, kind, search, focus, paint: { row: 0, hsl: rgbHsl(hexRgb(hex)), color } };
+      return;
+    }
+    picker = { id, title, kind, search, focus: 0, art: artFound.get(artKey(id, kind, search)) };
+  }
+
+  /** Slider `i` of the case tab to `value`; the colour follows. */
+  function setSlider(paint: CasePaint, i: number, value: number) {
+    const hsl: Rgb = [...paint.hsl];
+    hsl[i] = value;
+    paint.hsl = hsl;
+    paint.color = hslRgb(hsl);
+  }
+
+  /** A slider's track: the colours it runs through. */
+  function sliderTrack([h, s, l]: Rgb, i: number): string {
+    if (i === 0) {
+      const stops = [0, 60, 120, 180, 240, 300, 360].map((x) => `hsl(${x} ${s}% ${l}%)`);
+      return `linear-gradient(to right, ${stops.join(", ")})`;
+    }
+    if (i === 1) return `linear-gradient(to right, hsl(${h} 0% ${l}%), hsl(${h} 100% ${l}%))`;
+    return `linear-gradient(to right, #000, hsl(${h} ${s}% 50%), #fff)`;
+  }
+
+  /** Done asks for the typed name on all tabs; done with nothing typed, the automatic match. */
+  function artBoard(p: Picker): Board {
+    return {
+      type: (key) => (p.draft = typed(p.draft ?? "", key)),
+      del: () => (p.draft = p.draft?.slice(0, -1)),
+      done: () => openPicker({ ...p, search: p.draft?.trim() || undefined }, p.kind),
+      cancel: () => (p.draft = undefined),
+    };
+  }
+
+  /** `null`: follow the Case colour setting again. */
+  function useCase(p: Picker, color: Paint | null) {
+    edits.case = color;
+    void toAgent({ type: "set_case_color", game_id: p.id, color });
+  }
+
+  /** Picked images the agent is downloading, each until its game's art changes. */
+  type ArtBusy = { id: string; kind: ArtKind; was?: string };
+  let artBusy = $state<ArtBusy[]>([]);
+  $effect(() => {
+    const left = artBusy.filter((b) => games.find((g) => g.id === b.id)?.[b.kind] === b.was);
+    if (left.length !== artBusy.length) artBusy = left;
+  });
+  /** A cover is on its way: placing the old one would be thrown away when it lands. */
+  const coverComing = (id: string) => artBusy.some((b) => b.id === id && b.kind === "grid");
+
+  /** `id`: a choice's id; `null`: back to the generated cover. */
+  function useArt(p: Picker, id: number | null) {
+    if (p.kind === "case") return;
+    const kind = p.kind;
+    edits[kind] = id;
+    // A placement was made for the cover being replaced.
+    if (kind === "grid") delete edits.fit;
+    void toAgent({ type: "set_art", game_id: p.id, kind, id });
+    artBusy = artBusy.filter((b) => b.id !== p.id || b.kind !== kind);
+    if (id === null) return;
+    const busy: ArtBusy = { id: p.id, kind, was: games.find((g) => g.id === p.id)?.[kind] };
+    artBusy = [...artBusy, busy];
+    // ponytail: a failed download only shows in the agent log; the spinner just gives up.
+    setTimeout(() => (artBusy = artBusy.filter((b) => b !== busy)), 30_000);
+  }
+
+  /** The case tab: up / down between the presets and the sliders, left / right along them. */
+  function paintNav(p: Picker, paint: CasePaint, nav: Nav): boolean {
+    if (nav === "up") {
+      paint.row = Math.max(0, paint.row - 1);
+      return true;
+    }
+    if (nav === "down") {
+      paint.row = Math.min(SLIDERS.length, paint.row + 1);
+      return true;
+    }
+    if ((nav !== "left" && nav !== "right") || paint.row === 0) return false;
+    const { max, step } = SLIDERS[paint.row - 1];
+    const at = paint.hsl[paint.row - 1] + (nav === "left" ? -step : step);
+    // The hue goes round; the others stop at their ends.
+    setSlider(paint, paint.row - 1, paint.row === 1 ? (at + 360) % 360 : Math.max(0, Math.min(max, at)));
+    return true;
+  }
+
+  function pickerNav(p: Picker, nav: Nav) {
+    if (p.draft !== undefined) return boardNav(artBoard(p), nav);
+    if (p.paint && paintNav(p, p.paint, nav)) return;
+    const kind = ART_KINDS.indexOf(p.kind);
+    switch (nav) {
+      case "left":
+      case "right":
+        p.focus = Math.max(0, Math.min(pickerCount - 1, pickerFocus + (nav === "left" ? -1 : 1)));
+        if (p.paint) {
+          p.paint.color = CASE_PRESETS[p.focus];
+          p.paint.hsl = rgbHsl(hexRgb(caseHex(p.paint.color)));
+        }
+        return;
+      case "left_shoulder":
+      case "right_shoulder": {
+        const n = ART_KINDS.length;
+        openPicker(p, ART_KINDS[(kind + (nav === "left_shoulder" ? n - 1 : 1)) % n]);
+        return;
+      }
+      case "accept": {
+        if (p.paint) return useCase(p, p.paint.color);
+        const choice = pickerChoices[pickerFocus];
+        if (choice) useArt(p, choice.id);
+        return;
+      }
+      case "west":
+        if (p.kind === "case") useCase(p, null);
+        else useArt(p, null);
+        return;
+      case "settings":
+        if (p.kind === "grid" && !coverComing(p.id)) openFitEdit(p.id);
+        return;
+      case "search":
+        if (p.kind !== "case") p.draft = p.search ?? "";
+        return;
+      case "back":
+      case "art":
+        picker = undefined;
+    }
+  }
+
+  // --- Cover editor (Y on the Cover tab): place the art in the case's window ---
+  /** `fit`: where the input puts the cover; `shown`: gliding after it, on the case. */
+  type FitEdit = { id: string; fit: ArtFit; shown: ArtFit };
+  let fitEdit = $state<FitEdit>();
+  const FILL: ArtFit = { zoom: 100, x: 0, y: 0 };
+  /** Move per D-pad / left-stick step (repeats while held), per mille; zoom per LB / RB,
+   *  percent; full right stick doubles the zoom in this many seconds; glide time constant. */
+  const MOVE_STEP = 20;
+  const ZOOM_STEP = 8;
+  const ZOOM_DOUBLE_S = 0.8;
+  const GLIDE_S = 0.07;
+
+  const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+  const clampFit = (f: ArtFit): ArtFit => ({
+    zoom: clamp(f.zoom, 30, 400),
+    x: clamp(f.x, -1000, 1000),
+    y: clamp(f.y, -1000, 1000),
+  });
+
+  /** The case editor the cover editor was opened from: it comes back to it. */
+  let fitFrom = $state<Picker>();
+
+  function openFitEdit(id: string) {
+    const game = games.find((g) => g.id === id);
+    // Placements only apply under the case header; without it every cover fills.
+    if (!game?.grid || !ui.case_header) return;
+    fitFrom = picker;
+    picker = undefined;
+    const fit = game.art_fit ?? FILL;
+    fitEdit = { id, fit, shown: fit };
+  }
+
+  /** Out of the cover editor, back to the case editor. */
+  function closeFitEdit() {
+    fitEdit = undefined;
+    picker = fitFrom;
+    fitFrom = undefined;
+  }
+
+  function fitNav(e: FitEdit, nav: Nav) {
+    const f = e.fit;
+    const move = (dx: number, dy: number, dz = 0) =>
+      (e.fit = clampFit({ zoom: f.zoom + dz, x: f.x + dx, y: f.y + dy }));
+    switch (nav) {
+      case "left":
+        return move(-MOVE_STEP, 0);
+      case "right":
+        return move(MOVE_STEP, 0);
+      case "up":
+        return move(0, -MOVE_STEP);
+      case "down":
+        return move(0, MOVE_STEP);
+      case "left_shoulder":
+        return move(0, 0, -ZOOM_STEP);
+      case "right_shoulder":
+        return move(0, 0, ZOOM_STEP);
+      case "west":
+        e.fit = FILL;
+        return;
+      case "accept": {
+        const fit = { zoom: Math.round(f.zoom), x: Math.round(f.x), y: Math.round(f.y) };
+        const fill = fit.zoom === 100 && fit.x === 0 && fit.y === 0;
+        edits.fit = fill ? null : fit;
+        void toAgent({ type: "set_art_fit", game_id: e.id, fit: edits.fit });
+        closeFitEdit();
+        return;
+      }
+      case "back":
+        closeFitEdit();
+    }
+  }
+
+  // While editing: the right stick zooms (up: in), and the case glides to the new placement.
+  $effect(() => {
+    const e = fitEdit;
+    if (!e) return;
+    let last = performance.now();
+    let raf = requestAnimationFrame(function step(t) {
+      const dt = Math.min(0.1, (t - last) / 1000);
+      last = t;
+      const ty = tilt[1];
+      if (ty) e.fit = clampFit({ ...e.fit, zoom: e.fit.zoom * 2 ** ((-ty / 100) * (dt / ZOOM_DOUBLE_S)) });
+      const [a, b] = [e.shown, e.fit];
+      const k = 1 - Math.exp(-dt / GLIDE_S);
+      const near = Math.abs(a.zoom - b.zoom) < 0.05 && Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5;
+      if (a.zoom !== b.zoom || a.x !== b.x || a.y !== b.y)
+        e.shown = near ? { ...b } : { zoom: a.zoom + (b.zoom - a.zoom) * k, x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k };
+      raf = requestAnimationFrame(step);
+    });
+    return () => cancelAnimationFrame(raf);
+  });
+
+  /** The picker's focus came from the mouse (see its strip). */
+  let pointedAt = false;
+
+  /** What changed on screen: a press that changes nothing (L2 in Settings, Left at the
+   *  first game) makes no sound. */
+  let changed = false;
+  const screen = new MutationObserver(() => (changed = true));
+  $effect(() => {
+    screen.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+    return () => screen.disconnect();
+  });
+
+  /** Dimmed after `idle_dim` minutes without input; the 3D stage sleeps meanwhile. */
+  let dimmed = $state(false);
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Input came: undim and start the idle clock again. Returns whether it was dimmed. */
+  function awake(): boolean {
+    const was = dimmed;
+    dimmed = false;
+    clearTimeout(idleTimer);
+    const minutes = settings.ui.idle_dim;
+    if (minutes > 0) idleTimer = setTimeout(() => (dimmed = true), minutes * 60_000);
+    return was;
+  }
+  $effect(() => {
+    void settings.ui.idle_dim;
+    untrack(awake);
+    return () => clearTimeout(idleTimer);
+  });
+
+  function handleNav(nav: Nav) {
+    // The press that wakes the screen does only that.
+    if (awake()) return;
+    const s = navSound(nav);
+    screen.takeRecords();
+    changed = false;
+    runNav(nav);
+    // A (accept) always answers: what it does may only show once the agent replies.
+    if (s) void tick().then(() => (s === "accept" || changed || screen.takeRecords().length > 0) && sound(s));
+  }
+
+  function runNav(nav: Nav) {
+    cursorHidden = true;
+    pointedAt = false;
+    if (overlay) {
+      overlayNav(nav);
+      return;
+    }
+    if (entry) {
+      boardNav(entryBoard, nav);
+      return;
+    }
+    if (setup) {
+      setupPanel?.nav(nav);
+      return;
+    }
+    if (menu) {
+      menuPanel?.nav(nav);
+      return;
+    }
+    if (picker) {
+      // Down from the art to the icons under it; up or B back.
+      if (picker.draft === undefined) {
+        if (pickerZone === "tools") {
+          if (rowNav(pickerTools, pickerToolAt, nav, (i) => (pickerToolAt = i))) return;
+          if (nav === "up" || nav === "back") pickerZone = "strip";
+          if (nav === "up" || nav === "down" || nav === "back") return;
+        } else if (nav === "down" && !(picker.paint && picker.paint.row < SLIDERS.length)) {
+          pickerZone = "tools";
+          return;
+        }
+      }
+      pickerNav(picker, nav);
+      return;
+    }
+    if (fitEdit) {
+      fitNav(fitEdit, nav);
+      return;
+    }
+    if (playing) {
+      // The game runs (Library from the Guide menu): back to it.
+      if (launched && (nav === "back" || nav === "accept")) void hideWindow();
+      else if (!launched && nav === "back") cancelPlay();
+      return;
+    }
+    if (shots) {
+      shotsNav(shots, nav);
+      return;
+    }
+    if (selected) {
+      if (!rowNav(detailTools, detailAt, nav, (i) => (detailAt = i))) detailsNav(nav);
+      return;
+    }
+    if (typing) {
+      boardNav(searchBoard, nav);
+      return;
+    }
+    if (zone !== "games") {
+      const bar = zone === "bar";
+      if (rowNav(bar ? barTools : gameTools, bar ? barAt : toolAt, nav, (i) => (bar ? (barAt = i) : (toolAt = i)))) return;
+      if (nav === "back" || nav === (bar ? "down" : "up")) zone = "games";
+      if (nav === "back" || nav === "up" || nav === "down") return;
+    } else if (nav === "up" && (layout !== "wall" || focused % WALL_ROWS === 0)) {
+      zone = "bar";
+      return;
+    } else if (
+      nav === "down" &&
+      gameTools.length > 0 &&
+      (layout !== "wall" || focused % WALL_ROWS === WALL_ROWS - 1 || focused === tiles.length - 1)
+    ) {
+      zone = "tools";
+      return;
+    }
+    libraryAction(nav);
+  }
+
+  /** What the library does for a pad button or key (and its icons). */
+  function libraryAction(nav: Nav) {
+    const tile = tiles[focused];
+    switch (nav) {
+      case "accept":
+        selected = tile?.id;
+        return;
+      case "menu":
+        if (tile) void setFavorite(tile.id, !tile.favorite);
+        return;
+      case "view":
+        toggleHidden(tile);
+        return;
+      case "right_shoulder":
+        toggleShowHidden();
+        return;
+      case "left_shoulder":
+        nextView();
+        return;
+      case "layout":
+        nextLayout();
+        return;
+      case "installed":
+        toggleUninstalled();
+        return;
+      case "art":
+        if (tile) openPicker({ ...tile, search: tile.art_search }, "grid");
+        return;
+      case "settings":
+        menu = true;
+        return;
+      case "search":
+        openSearch();
+        return;
+      case "west":
+        if (!hasPadChoice(tile)) return;
+        notify(tile.direct_pad ? "Controller as Xbox" : "Controller direct");
+        void setDirectPad(tile.id, !tile.direct_pad);
+        return;
+      case "back":
+        if (query) query = "";
+        else void hideWindow();
+        return;
+      default:
+        if (wallStill && (nav === "left" || nav === "right")) shiftWall(nav === "left" ? -1 : 1);
+        else focusIndex(moveInLayout(focused, nav, tiles.length, layout));
+    }
+  }
+
+  /** Keys: the ones set in Settings (moves and one per pad button), plus the arrows,
+   *  Enter, Escape, Backspace and PageUp/Down whatever is set. */
+  const KEY_NAV = $derived<Record<string, Nav>>({
+    ArrowUp: "up",
+    ArrowDown: "down",
+    ArrowLeft: "left",
+    ArrowRight: "right",
+    Enter: "accept",
+    Escape: "back",
+    Backspace: "back",
+    PageUp: "left_shoulder",
+    PageDown: "right_shoulder",
+    ...Object.fromEntries(
+      Object.entries(settings.ui.keys).map(([a, k]) => [k, a in BUTTON_NAV ? BUTTON_NAV[a as Button] : (a as Nav)]),
+    ),
+  });
+
+  const REPEATABLE = new Set(["up", "down", "left", "right"]);
+
+  function onKeydown(event: KeyboardEvent) {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    // Settings is waiting for a new key.
+    if (menu && menuPanel?.capturing()) {
+      event.preventDefault();
+      if (!event.repeat) menuPanel.capture(event.key);
+      return;
+    }
+    const board = overlay
+      ? undefined
+      : entry
+        ? entryBoard
+        : typing
+        ? searchBoard
+        : picker?.draft !== undefined
+          ? artBoard(picker)
+          : undefined;
+    if (board) {
+      const run = /^[\p{L}\p{N} ]$/u.test(event.key)
+        ? () => board.type(event.key)
+        : event.key === "Backspace"
+          ? board.del
+          : event.key === "Enter"
+            ? board.done
+            : undefined;
+      if (run) {
+        event.preventDefault();
+        run();
+        return;
+      }
+    }
+    if (event.key === "g" && !isTauri()) {
+      mockOverlay();
+      return;
+    }
+    if (event.key === "F5") {
+      event.preventDefault();
+      if (!event.repeat) void rescan();
+      return;
+    }
+    const nav = KEY_NAV[event.key.length === 1 ? event.key.toLowerCase() : event.key];
+    if (!nav) return;
+    event.preventDefault();
+    keys = true;
+    // Held keys repeat only for moving around, never for actions (double launches).
+    if (event.repeat && !REPEATABLE.has(nav)) return;
+    handleNav(nav);
+  }
+
+  /** A click on the focused case opens its details (there: plays it); on another case it
+   *  focuses that one. */
+  function onTileClick(index: number) {
+    zone = "games";
+    const tile = tiles[index];
+    if (index !== focused) {
+      if (!selected) focusIndex(index);
+    } else if (selected === tile?.id) tryLaunch(tile);
+    else selected = tile?.id;
+  }
+
+  // The clock shows minutes: wake once a minute, on the minute.
+  $effect(() => {
+    let timer = 0;
+    const tick = () => {
+      const t = new Date();
+      now = t;
+      timer = setTimeout(tick, 60_000 - (t.getTime() % 60_000));
+    };
+    tick();
+    return () => clearTimeout(timer);
+  });
+
+  // Coming back to the launcher (after a game) ends the launch latch and hides the cursor.
+  $effect(() => {
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      launchingUntil = 0;
+      cursorHidden = true;
+      tilt = [0, 0];
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  });
+
+  // sofa stays shown behind a running game, so it never becomes "visible" again. While the
+  // game has the focus the stage sleeps (nothing drawn behind the game). The disc stays out
+  // until the agent says the session is over (an empty overlay, see onOverlay): focus alone
+  // can come before the Guide menu's message.
+  $effect(() => {
+    const onBlur = () => {
+      if (!midGame && (!playing || !launched)) return;
+      gameUp = true;
+      clearTimeout(startTimer);
+    };
+    const onFocus = () => (gameUp = false);
+    window.addEventListener("blur", onBlur);
+    window.addEventListener("focus", onFocus);
+    return () => {
+      window.removeEventListener("blur", onBlur);
+      window.removeEventListener("focus", onFocus);
+    };
+  });
+
+  $effect(() =>
+    onNav((nav) => {
+      keys = false;
+      handleNav(nav);
+    }),
+  );
+  $effect(() => onTilt((x, y) => (tilt = [x, y])));
+
+  $effect(() =>
+    onLibrary((list) => {
+      games = list;
+      if (!loaded || !tiles.some((t) => t.id === focusedId)) home();
+      loaded = true;
+    }),
+  );
+
+  $effect(() => setDemo(settings.ui.showcase_mode ? "showcase" : settings.ui.developer_mode ? "demo" : false));
+
+  $effect(() =>
+    onOverlay((o) => {
+      // A new overlay (Guide) starts at the top; a power-mode update keeps the focus.
+      if (!overlay) overlayFocus = 0;
+      overlay = o.game ? o : undefined;
+      midGame = !!o.game;
+      if (!o.game) gameUp = false;
+      if (o.game) void overlayPainted();
+      // No game (also sent when a session ends): a disc still out goes back in.
+      if (o.disc && !playing) {
+        // This shell was started again mid-game: take the disc out as it was.
+        playing = selected = focusedId = o.disc;
+        restored = true;
+        launched = true;
+        // Already over: let the window and library come up, then put it back.
+        if (!o.game) void putBack();
+      } else if (!o.game && playing && launched) endPlay();
+    }),
+  );
+
+  $effect(() =>
+    onArt((art) => {
+      // Kept for the tabs while the editor is open; one asked before it opened is dropped.
+      const key = artKey(art.game_id, art.kind, art.search);
+      if (!picker || art.game_id !== picker.id || !artFound.has(key)) return;
+      artFound.set(key, art);
+      if (art.kind === picker.kind && art.search === picker.search) picker.art = art;
+    }),
+  );
+
+  $effect(() => onScanning((active) => (scanning = active)));
+  $effect(() =>
+    onPad((s, missing, connected) => {
+      padStyle = s;
+      vigemMissing = missing;
+      padConnected = connected;
+      // A controller plugged in shows its buttons; the last one gone shows keys.
+      keys = !connected;
+    }),
+  );
+  $effect(() =>
+    onSettings((s) => {
+      // The start view and layout apply once, when the first settings arrive.
+      if (!settingsSeen) {
+        settingsSeen = true;
+        view = s.ui.default_view;
+        layout = s.ui.default_layout;
+        if (loaded) home();
+      }
+      settings = s;
+    }),
+  );
+</script>
+
+<svelte:window
+  onkeydown={onKeydown}
+  onmousemove={onMouseMove}
+  onblur={() => (wallEdge = 0)}
+  onclick={onClick}
+  oncontextmenu={onContextMenu}
+  onmouseup={onMouseUp}
+  onpaste={onPaste}
+/>
+
+{#snippet key(b: Button)}
+  {@const g = glyph(style, b, settings.ui.keys)}
+  {#if g.url}<kbd class="glyph" data-b={b}><img src={g.url} alt={g.label} /></kbd>{:else}<kbd data-b={b}>{g.label}</kbd>{/if}
+{/snippet}
+
+<!-- One icon button (see Tool). `on`: the D-pad is on it; `hover`: the mouse moved onto it.
+     Selected, it shows the pad button or key that does the same on its corner. -->
+{#snippet icon(t: Tool, on = false, hover?: () => void)}
+  <button
+    class={["icon", { on }]}
+    tabindex="-1"
+    aria-label={t.label}
+    onmousedown={(e) => e.preventDefault()}
+    onmousemove={(e) => hover && pointerMoved(e) && hover()}
+    onclick={() => {
+      showCursor();
+      t.run();
+    }}
+  >
+    <t.icon fill={t.fill ? "currentColor" : "none"} aria-hidden="true" />
+    {#if t.notice}<span class="notice-dot" aria-label="New"></span>{/if}
+    {#if settings.ui.shortcut_badges && t.b}
+      {#if style === "keyboard"}
+        {@const k = t.hotkey ?? settings.ui.keys[t.b]}
+        {@const KeyIcon = KEY_ICON[k]}
+        <span class="badge">{#if KeyIcon}<KeyIcon aria-hidden="true" />{:else}{keyLabel(k)}{/if}</span>
+      {:else}
+        {@const g = glyph(style, t.b)}
+        {#if g.url}<img class="badge pad" src={g.url} alt="" />{:else}<span class="badge">{g.label}</span>{/if}
+      {/if}
+    {/if}
+  </button>
+{/snippet}
+
+<!-- An editing action (letter board, cover editor): an icon with the keyboard and
+     mouse, the pad's button and the label with a pad. -->
+{#snippet act(b: Button, label: string, Icon: LucideIcon, hotkey?: string)}
+  {#if keys}
+    {@render icon({ b, label, icon: Icon, hotkey, run: () => handleNav(BUTTON_NAV[b]) })}
+  {:else}
+    <span>{@render key(b)} {label}</span>
+  {/if}
+{/snippet}
+
+<!-- The pad's letter board: `text` typed so far, `note` beside it. -->
+{#snippet letterBoard(board: Board, text: string, note: string)}
+  <p class="field">
+    <span>{text}<span class="caret"></span></span>
+    <span class="dim">{note}</span>
+  </p>
+  <!-- With a keyboard only the field: it types. -->
+  {#if !keys}<div class="keys">
+    {#each KEYS as k, i (k)}
+      <button
+        class={["key", { focused: i === keyFocus, word: k.length > 1 || k === " " }]}
+        tabindex="-1"
+        onmousemove={(e) => pointerMoved(e) && (keyFocus = i)}
+        onclick={() => {
+          keyFocus = i;
+          boardNav(board, "accept");
+        }}>{k === " " ? "Space" : k}</button
+      >
+    {/each}
+  </div>{/if}
+  <p class="hints">
+    {#if keys}<span class="dim">Type on the keyboard</span>{:else}<span>{@render key("south")} Type</span>{/if}
+    {@render act("west", "Delete", DeleteIcon, "Backspace")}
+    {@render act("start", "Done", CheckIcon, "Enter")}
+    {@render act("east", "Cancel", XIcon)}
+  </p>
+{/snippet}
+
+
+<main
+  class:still={!motion.fades}
+  class:nocursor={cursorHidden}
+  class:overlaid={!!overlay}
+>
+  <!-- Kept under the Guide menu (hidden), so a disc that is out stays out. -->
+  {#if !(loaded && tiles.length === 0)}
+  <Carousel
+    bind:this={carousel}
+    {tiles}
+    {focused}
+    tilt={fitEdit ? [0, 0] : tilt}
+    editFit={fitEdit && { id: fitEdit.id, fit: fitEdit.shown }}
+    header={ui.case_header}
+    {layout}
+    {brokenArt}
+    onbroken={(path) => (brokenArt = { ...brokenArt, [path]: true })}
+    onpick={onTileClick}
+    anchor={wallStill ? wallCol * WALL_ROWS : undefined}
+    onhover={(i) => {
+      if (selected || playing || overlay || menu || picker || fitEdit || typing) return;
+      // A case at the far edge would turn the whole wall to it (a jump); the edge strips scroll it.
+      if (wallStill && Math.abs(Math.floor(i / WALL_ROWS) - wallCol) > WALL_SEEN) return;
+      zone = "games";
+      focusIndex(i);
+    }}
+    backlight={ui.backlight}
+    reflections={ui.reflections}
+    shots={settings.ui.detail_screenshots}
+    logoSize={ui.logo_size}
+    caseColor={ui.case_color}
+    {motion}
+    {selected}
+    {playing}
+    {restored}
+    asleep={gameUp || dimmed}
+    hidden={!!overlay}
+  >
+    {#snippet actions(_: GameTile)}
+      <div class="row down">
+        {#each detailTools as t, i (t.label)}{@render icon(t, i === clampi(detailAt, detailTools.length), () => (detailAt = i))}{/each}
+      </div>
+    {/snippet}
+    {#snippet tools(_: GameTile)}
+      {#if !panel && !fitEdit && !typing}
+        <div class={["row", { down: layout === "shelf" }]}>
+          {#each gameTools as t, i (t.label)}{@render icon(t, zone === "tools" && i === clampi(toolAt, gameTools.length), () => {
+              zone = "tools";
+              toolAt = i;
+            })}{/each}
+        </div>
+      {/if}
+    {/snippet}
+  </Carousel>
+  {/if}
+  <!-- Mid-game the overlay floats over the game itself (the window is transparent). -->
+  {#if !overlay}
+  <header>
+    <h1 aria-label="sofa">
+      {#if settings.ui.wordmark !== "text"}
+        <svg class="glyph" viewBox="0 0 64 64" aria-hidden="true">
+          <rect x="19.5" y="18" width="25" height="7.5" rx="3.75" />
+          <path d="M14 28v5.5q0 14.5 18 14.5t18-14.5V28" />
+        </svg>
+      {/if}
+      {#if settings.ui.wordmark !== "icon"}<span>sofa</span>{/if}
+    </h1>
+    <span class="count">
+      {#if query && !typing}
+        <span class="query">“{query}”</span> · {tiles.length} of {visibleCount}
+      {:else if loaded && settings.ui.game_count}
+        <!-- Showing the hidden games too: the counts take them in. -->
+        {@const total = showHidden ? shown.length : visibleCount}
+        {@const installed = showHidden ? shown.filter((g) => g.installed).length : installedCount}
+        {total} {total === 1 ? "game" : "games"}
+        {#if installed !== total}<span class="dim">· {installed} installed</span>{/if}
+        {#if hiddenCount > 0}<span class="dim">· {hiddenCount} hidden</span>{/if}
+      {/if}
+    </span>
+    {#if !fitEdit && !selected && !panel && !typing}
+      <nav class="row bar down">
+        {#each barTools as t, i (t.label)}{@render icon(t, zone === "bar" && i === clampi(barAt, barTools.length), () => {
+            zone = "bar";
+            barAt = i;
+          })}{/each}
+      </nav>
+    {/if}
+    {#if artBusy.length}
+      <span class="busy"><span class="spinner"></span>Getting {artBusy.length > 1 ? "art" : ART_LABEL[artBusy[0].kind].toLowerCase()}…</span>
+    {/if}
+    {#if settings.ui.clock !== "off"}<span class="clock">{time}</span>{/if}
+  </header>
+
+  {#if loaded && tiles.length === 0}
+    <p class="empty">
+      {#if scanning}
+        <span class="busy"><span class="spinner"></span>Scanning…</span>
+      {:else if query}
+        No games match “{query}”
+      {:else if showHidden}
+        No games — press {glyph(style, "rb", settings.ui.keys).label} to go back
+      {:else if view === "favorites"}
+        No favourites — press {glyph(style, "start", settings.ui.keys).label} on a game, or {glyph(style, "lb", settings.ui.keys).label} for all games
+      {:else}
+        No games found — install Steam/Epic/GOG games, then rescan in Settings
+      {/if}
+    </p>
+  {/if}
+  {#if typing}
+    <div class="panel search">
+      {@render letterBoard(searchBoard, query, `${tiles.length} ${tiles.length === 1 ? "game" : "games"}`)}
+    </div>
+  {:else if fitEdit}
+    <footer>
+      <p class="hints">
+        <span class="dim">Adjust cover</span>
+        {#if keys}
+          <span><kbd>{["up", "left", "down", "right"].map((a) => keyLabel(settings.ui.keys[a as KeyAction])).join("")}</kbd> Move</span>
+          {@render act("lb", "Zoom out", ZoomOutIcon)}
+          {@render act("rb", "Zoom in", ZoomInIcon)}
+        {:else}
+          <span>{@render key("ls")} Move</span>
+          <span>{@render key("rs")}{@render key("lb")}{@render key("rb")} Zoom</span>
+        {/if}
+        {@render act("west", "Fill", ExpandIcon)}
+        {@render act("south", "Done", CheckIcon)}
+        {@render act("east", "Cancel", XIcon)}
+      </p>
+    </footer>
+  {/if}
+  {#if notice && !panel && !selected}
+    {#key notice.n}
+      <!-- Drops in from above, sinks away below. -->
+      <p
+        class={["notice", { wall: layout === "wall" }]}
+        aria-live="polite"
+        in:fly={{ y: "-1.5vh", duration: motion.fades ? 300 : 0 }}
+        out:fly={{ y: "1.5vh", duration: motion.fades ? 300 : 0 }}
+      >
+        {notice.text}
+      </p>
+    {/key}
+  {/if}
+  <!-- The case editor shows all its buttons itself. -->
+  {#if !keys && settings.ui.hints !== "hidden" && !typing && !fitEdit && !picker}
+    <p class={["legend", settings.ui.hints]}><span>{@render key("south")} Select</span><span>{@render key("east")} Back</span></p>
+  {/if}
+  {/if}
+  {#if overlay}
+    <!-- The Guide menu, over the game: the same menu look as Settings. -->
+    <div class="menu guide">
+      <nav class="menu-rail">
+        <h2 class="menu-title">Now playing</h2>
+        <p class="menu-subject">{overlay.game}</p>
+      </nav>
+      <section class="menu-page">
+        <div class="guide-rows">
+          {#each overlayItems as item, i (item.label)}
+            {#if item.group}<p class="menu-group">{item.group}</p>{/if}
+            <button
+              class={["menu-row", { focused: i === overlayFocus }]}
+              tabindex="-1"
+              onmousemove={(e) => pointerMoved(e) && (overlayFocus = i)}
+              onclick={() => {
+                overlayFocus = i;
+                item.run();
+              }}
+              ><span>{item.label}</span>{#if item.value}<span class="guide-value">{item.value}</span>{/if}</button
+            >
+          {/each}
+        </div>
+        <p class="hints menu-hints">{@render icon(tool("east", "Resume", PlayIcon, () => handleNav("back")))}</p>
+      </section>
+    </div>
+  {:else if menu}
+    <div class="overlay">
+      <div class="menu">
+        <SettingsMenu
+          bind:this={menuPanel}
+          {settings}
+          {scanning}
+          {key}
+          {icon}
+          {keys}
+          onclose={() => (menu = false)}
+          onenter={(note, done) => (entry = { text: "", note, done })}
+        />
+      </div>
+    </div>
+  {:else if shots}
+    <div class="shots" transition:fade={{ duration: motion.fades ? 200 : 0 }}>
+      <img src={shots.list[shots.at]} alt="Screenshot {shots.at + 1} of {shots.list.length}" decoding="async" />
+      <p class="hints">
+        <span class="dim">{shots.at + 1} / {shots.list.length}</span>
+        {@render icon(tool("lb", "Previous", ChevronLeftIcon, () => handleNav("left")))}
+        {@render icon(tool("rb", "Next", ChevronRightIcon, () => handleNav("right")))}
+        {@render icon(tool("east", "Back", ArrowLeftIcon, () => handleNav("back")))}
+      </p>
+    </div>
+  {:else if picker}
+    <div class="overlay">
+      <div class="menu picker">
+        <nav class="menu-rail">
+          <h2 class="menu-title">Case editor</h2>
+          <p class="menu-subject">{picker.title}</p>
+          {#each ART_KINDS as kind (kind)}
+            <button
+              class={["menu-tab", { on: kind === picker.kind, edited: edits[kind] !== undefined || (kind === "grid" && edits.fit !== undefined) }]}
+              tabindex="-1"
+              onclick={() => picker && kind !== picker.kind && openPicker(picker, kind)}>{ART_LABEL[kind]}</button
+            >
+          {/each}
+          {#if !keys}<p class="menu-turn">{@render key("lb")}{@render key("rb")}</p>{/if}
+        </nav>
+        {#key picker.kind}
+        <section class="menu-page menu-in">
+        {#if picker.draft !== undefined}
+          <div class="board">
+            {@render letterBoard(artBoard(picker), picker.draft, "Search SteamGridDB · nothing typed: automatic")}
+          </div>
+        {:else if picker.paint}
+          {@const paint = picker.paint}
+          <div class="painter">
+            <span class="case-preview" style:background={caseHex(paint.color)}></span>
+            <div class="paint">
+              <div class="presets">
+                {#each CASE_PRESETS as color, i (i)}
+                  <button
+                    class={["preset", { focused: paint.row === 0 && i === pickerFocus, picked: edits.case != null && caseHex(edits.case) === caseHex(color) }]}
+                    tabindex="-1"
+                    aria-label="Colour {i + 1}"
+                    style:background={caseHex(color)}
+                    onmousemove={(e) => {
+                      if (!pointerMoved(e) || !picker) return;
+                      picker.focus = i;
+                      paint.row = 0;
+                    }}
+                    onclick={() => picker && useCase(picker, color)}
+                  ></button>
+                {/each}
+              </div>
+              {#each SLIDERS as slider, i (slider.label)}
+                <label class={["slider", { focused: paint.row === i + 1 }]}>
+                  <span>{slider.label}</span>
+                  <input
+                    type="range"
+                    min="0"
+                    max={slider.max}
+                    value={paint.hsl[i]}
+                    tabindex="-1"
+                    style:background={sliderTrack(paint.hsl, i)}
+                    onpointerdown={() => (paint.row = i + 1)}
+                    oninput={(e) => setSlider(paint, i, +e.currentTarget.value)}
+                  />
+                </label>
+              {/each}
+            </div>
+          </div>
+        {:else if pickerChoices.length > 0}
+          <div class={["strip", picker.kind]}>
+            {#each pickerChoices as choice, i (choice.id)}
+              <button
+                class={["thumb", { focused: i === pickerFocus, picked: picker.kind !== "case" && edits[picker.kind] === choice.id }]}
+                tabindex="-1"
+                aria-label="{ART_LABEL[picker.kind]} {i + 1}"
+                onclick={() => picker && useArt(picker, choice.id)}
+                onmousemove={(e) => {
+                  if (!pointerMoved(e) || !picker) return;
+                  pointedAt = true;
+                  picker.focus = i;
+                }}
+                {@attach (el) => {
+                  // Pointed at with the mouse it is in view already; scrolling would
+                  // pull the strip away under the cursor.
+                  if (i === pickerFocus && !pointedAt) {
+                    el.scrollIntoView({ block: "nearest", inline: "center", behavior: motion.fades ? "smooth" : "instant" });
+                  }
+                }}
+              >
+                <img
+                  src={artUrl(choice.thumb)}
+                  alt=""
+                  decoding="async"
+                  onerror={() => (brokenThumbs = { ...brokenThumbs, [choice.thumb]: true })}
+                />
+              </button>
+            {/each}
+          </div>
+        {:else}
+          <p class="status">
+            {#if !picker.art}
+              <span class="busy"><span class="spinner"></span>Looking up art…</span>
+            {:else if picker.art.problem}
+              {picker.art.problem}
+            {:else if picker.search && !picker.art.game}
+              SteamGridDB has no game called “{picker.search}”
+            {:else}
+              SteamGridDB has no {ART_LABEL[picker.kind].toLowerCase()} for this game
+            {/if}
+          </p>
+        {/if}
+        <!-- Where the art comes from on the left, the editor's buttons on the right. -->
+        <div class="picker-foot">
+          <p class="source">
+            {#if picker.draft !== undefined}
+              Search SteamGridDB under another name
+            {:else if edits[picker.kind] === null}
+              {RESET_LABEL[picker.kind]}
+            {:else if picker.kind !== "case" && picker.art?.game}
+              SteamGridDB: {picker.art.game}
+            {/if}
+          </p>
+          <p class={["hints", "menu-hints", { gone: picker.draft !== undefined }]}>
+            {#each pickerTools as t, i (t.label)}{@render icon(t, pickerZone === "tools" && i === clampi(pickerToolAt, pickerTools.length), () => {
+                pickerZone = "tools";
+                pickerToolAt = i;
+              })}{/each}
+          </p>
+        </div>
+        </section>
+        {/key}
+      </div>
+    </div>
+  {/if}
+  {#if setup}
+    <SetupPanel
+      bind:this={setupPanel}
+      {settings}
+      {games}
+      {scanning}
+      {padStyle}
+      {padConnected}
+      onenter={(note, done) => (entry = { text: "", note, done })}
+    />
+  {/if}
+  {#if entry}
+    <div class="panel search entry">{@render letterBoard(entryBoard, entry.text, entry.note)}</div>
+  {/if}
+  <div class={["idle-dim", { on: dimmed }]} aria-hidden="true"></div>
+</main>
+
+<style>
+  /* Idle: the screen goes dark over a few seconds; any input brings it back. */
+  .idle-dim {
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    background: #000;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 300ms ease-out;
+  }
+
+  .idle-dim.on {
+    opacity: 0.75;
+    transition-duration: 4s;
+  }
+
+  :global(body) {
+    margin: 0;
+    background: transparent;
+    color: var(--ink);
+    font-family: var(--font);
+    overflow: hidden;
+  }
+
+  main.nocursor,
+  main.nocursor :global(*) {
+    cursor: none;
+  }
+
+  main {
+    position: relative;
+    background: var(--stage);
+    height: 100vh;
+    box-sizing: border-box;
+    padding: 4vh 5vw 3vh;
+    display: flex;
+    flex-direction: column;
+    gap: 3vh;
+  }
+
+  header {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 2.5vw;
+  }
+
+  /* The wordmark: glyph and lowercase Manrope 300 (brand.md). */
+  h1 {
+    display: flex;
+    align-items: center;
+    gap: 0.3em;
+    margin: 0;
+    font-size: var(--text-xl);
+    font-weight: 300;
+    letter-spacing: 0.06em;
+    color: var(--focus);
+  }
+
+  .glyph {
+    width: 0.8em;
+    height: 0.8em;
+    fill: currentColor;
+  }
+
+  .glyph path {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 6.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  /* Takes the free space, so the clock always ends up on the right. */
+  .count {
+    flex: 1;
+    font-size: 2.4vh;
+    opacity: 0.85;
+    white-space: nowrap;
+  }
+
+  .dim {
+    opacity: 0.6;
+  }
+
+  .hints {
+    margin-left: auto;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 1vh 1.6vw;
+    font-size: 2vh;
+    opacity: 0.75;
+  }
+
+  .hints > span,
+  .clock {
+    white-space: nowrap;
+  }
+
+  /* Icon buttons: just the icon; hovered, or with the D-pad on it, it lights up and
+     shows its name (and the button or key that does it from anywhere). */
+  .icon {
+    position: relative;
+    display: inline-grid;
+    place-items: center;
+    width: 5vh;
+    height: 5vh;
+    flex: none;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    color: inherit;
+    opacity: 0.75;
+    cursor: pointer;
+    transition:
+      background 120ms,
+      color 120ms,
+      opacity 120ms,
+      transform 120ms;
+  }
+
+  .icon :global(svg) {
+    width: 2.6vh;
+    height: 2.6vh;
+  }
+
+  .icon:hover,
+  .icon.on {
+    opacity: 1;
+    background: var(--focus);
+    color: var(--stage);
+    transform: scale(1.1);
+  }
+
+  /* The pad button or key on the selected icon's corner: a key cap or the pad's glyph,
+     both with the same soft shadow. */
+  .badge {
+    position: absolute;
+    /* Its lower-left corner on the circle's upper right, so a wide one (Esc, L3) grows
+       away from the icon instead of over it. */
+    left: 3.9vh;
+    bottom: 3.9vh;
+    display: grid;
+    place-items: center;
+    box-sizing: border-box;
+    min-width: 2.6vh;
+    height: 2.6vh;
+    padding: 0 0.5vh;
+    border-radius: 1.3vh;
+    background: var(--focus);
+    color: var(--stage);
+    box-shadow: 0 0.2vh 0.6vh rgb(0 0 0 / 0.55);
+    font-size: 1.6vh;
+    font-weight: 700;
+    line-height: 1;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 120ms;
+  }
+
+  .icon .badge :global(svg) {
+    width: 1.8vh;
+    height: 1.8vh;
+  }
+
+  .badge.pad {
+    width: 2.8vh;
+    height: 2.8vh;
+    min-width: 0;
+    padding: 0;
+    background: none;
+    box-shadow: none;
+    filter: drop-shadow(0 0.2vh 0.4vh rgb(0 0 0 / 0.55));
+  }
+
+  .icon:hover .badge,
+  .icon.on .badge {
+    opacity: 1;
+  }
+
+  /* Something new behind this icon (an update in Settings): a small dot on its lower
+     right, ringed so it reads on the focused icon's white too. */
+  .notice-dot {
+    position: absolute;
+    right: 0.5vh;
+    bottom: 0.5vh;
+    width: 1.1vh;
+    height: 1.1vh;
+    border-radius: 50%;
+    background: var(--focus);
+    box-shadow: 0 0 0 0.25vh var(--stage);
+  }
+
+  .still .icon,
+  .still .badge {
+    transition: none;
+  }
+
+  /* A row of icons: the top bar, under a title, under the details. */
+  .row {
+    display: inline-flex;
+    gap: 0.6vw;
+    margin-top: 1.2vh;
+  }
+
+  .bar {
+    margin: 0 0 0 auto;
+  }
+
+  .hints:has(.icon) {
+    opacity: 1;
+    align-items: center;
+  }
+
+  /* With a pad: what A and B do, in a corner. */
+  .legend {
+    position: fixed;
+    right: 5vw;
+    /* On the line of the icons under the title (Carousel's .info). */
+    bottom: 4vh;
+    height: 5vh;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 1.6vw;
+    margin: 0;
+    font-size: 2vh;
+    opacity: 0.7;
+  }
+
+  .legend.top {
+    bottom: auto;
+    top: 11vh;
+  }
+
+  /* What a switch just changed to, bottom left (mostly empty outside the wall): quiet,
+     half-bright text in the wordmark's light weight, shaded so it reads over a cover. */
+  .notice {
+    position: fixed;
+    left: 5vw;
+    bottom: 5vh;
+    z-index: 2;
+    margin: 0;
+    font-size: var(--text-l);
+    font-weight: 300;
+    letter-spacing: 0.04em;
+    color: var(--ink);
+    opacity: 0.65;
+    text-shadow: 0 0.2vh 2vh rgb(0 0 0 / 0.8);
+    pointer-events: none;
+  }
+
+  /* The wall keeps the game's title bottom left: there it goes bottom right, above the
+     button legend. */
+  .notice.wall {
+    left: auto;
+    right: 5vw;
+    bottom: 10vh;
+  }
+
+  /* A hint with a button is clicked like the button. */
+  .hints > span:has(kbd[data-b]),
+  :global(kbd[data-b]) {
+    cursor: pointer;
+  }
+
+  .busy {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6em;
+    white-space: nowrap;
+  }
+
+  header .busy {
+    font-size: 2.4vh;
+    opacity: 0.85;
+  }
+
+  .spinner {
+    width: 1em;
+    height: 1em;
+    flex: none;
+    box-sizing: border-box;
+    border: 0.18em solid rgb(255 255 255 / 0.2);
+    border-top-color: var(--focus);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+
+  .still .spinner {
+    animation: none;
+  }
+
+  @keyframes spin {
+    to {
+      transform: rotate(1turn);
+    }
+  }
+
+  /* Bottom bar: the hints centred under the carousel, above the stage. */
+  footer {
+    position: relative;
+    z-index: 1;
+    margin-top: auto;
+  }
+
+  footer .hints {
+    justify-content: center;
+    font-size: 2.4vh;
+  }
+
+  kbd {
+    display: inline-block;
+    min-width: 2.6vh;
+    padding: 0.2vh 0.5vh;
+    margin-right: 0.4vw;
+    border-radius: 1.3vh;
+    background: rgb(255 255 255 / 0.14);
+    font: inherit;
+    font-weight: 600;
+    text-align: center;
+  }
+
+  /* Drawn controller button: no plate, the icon itself. */
+  kbd.glyph {
+    min-width: 0;
+    padding: 0;
+    background: none;
+  }
+
+  kbd.glyph img {
+    height: 1.4em;
+    vertical-align: -0.35em;
+  }
+
+  .clock {
+    font-size: 3.5vh;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .empty {
+    flex: 1;
+    display: grid;
+    place-items: center;
+    margin: 0;
+    font-size: 3vh;
+    opacity: 0.7;
+    text-align: center;
+  }
+
+  main.overlaid {
+    background: transparent;
+  }
+
+  .overlay {
+    position: fixed;
+    inset: 0;
+    background: rgb(5 6 10 / 0.55);
+    display: grid;
+    place-items: center;
+  }
+
+  .panel {
+    min-width: 30vw;
+    padding: 4vh 2.5vw;
+    border-radius: 2vh;
+    background: #161a24;
+    display: flex;
+    flex-direction: column;
+    gap: 1vh;
+    box-shadow: 0 2vh 6vh rgb(0 0 0 / 0.6);
+  }
+
+  .item {
+    all: unset;
+    padding: 1.4vh 1.2vw;
+    border-radius: 1vh;
+    font-size: 2.6vh;
+    cursor: pointer;
+  }
+
+  .item.focused {
+    background: var(--focus);
+    color: var(--stage);
+  }
+
+  .panel .hints {
+    margin: 2vh 0 0;
+  }
+
+  .query {
+    font-weight: 600;
+  }
+
+  /* Letter board docked under the carousel, which filters live above it. */
+  /* Over setup's panel. */
+  .panel.entry {
+    position: fixed;
+    z-index: 3;
+  }
+
+  .panel.search {
+    position: absolute;
+    z-index: 2;
+    left: 50%;
+    bottom: 2vh;
+    translate: -50%;
+    padding: 2vh 1.6vw;
+    gap: 1.2vh;
+  }
+
+  .field {
+    display: flex;
+    justify-content: space-between;
+    gap: 2vw;
+    margin: 0;
+    padding: 1.2vh 1.4vh;
+    border-radius: 1vh;
+    background: var(--stage);
+    font-size: 2.6vh;
+  }
+
+  .caret {
+    display: inline-block;
+    width: 0.3vh;
+    height: 1em;
+    margin-left: 0.2vh;
+    vertical-align: -0.15em;
+    background: currentColor;
+  }
+
+  .keys {
+    display: grid;
+    grid-template-columns: repeat(13, 5vh);
+    gap: 0.8vh;
+  }
+
+  .key {
+    all: unset;
+    height: 5vh;
+    display: grid;
+    place-items: center;
+    border-radius: 1vh;
+    background: rgb(255 255 255 / 0.06);
+    font-size: 2.2vh;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .key.word {
+    font-size: 1.8vh;
+  }
+
+  .key.focused {
+    background: var(--focus);
+    color: var(--stage);
+  }
+
+  .panel.search .hints,
+  .board .hints {
+    margin: 0;
+    justify-content: center;
+  }
+
+  /* The picker's letter board, in place of the strip (same height: the panel keeps its size). */
+  .board {
+    height: 36vh;
+    display: grid;
+    justify-content: center;
+    align-content: center;
+    gap: 1.2vh;
+  }
+
+  .hints.gone {
+    visibility: hidden;
+  }
+
+  /* Screenshots full screen over the details. */
+  .shots {
+    position: fixed;
+    inset: 0;
+    z-index: 5;
+    display: grid;
+    place-items: center;
+    background: rgb(5 6 9 / 0.94);
+  }
+
+  .shots img {
+    max-width: 92vw;
+    max-height: 82vh;
+    border-radius: 1vh;
+    box-shadow: 0 1vh 4vh rgb(0 0 0 / 0.6);
+  }
+
+  .shots .hints {
+    position: absolute;
+    bottom: 4vh;
+    margin: 0;
+  }
+
+  /* The case editor's page: the art (or the letter board, or the colours) fills it. */
+  .strip,
+  .status,
+  .board,
+  .painter {
+    flex: 1;
+    min-height: 0;
+  }
+
+  /* The Guide menu has no sofa header above it, and lets the game show through a little. */
+  .menu.guide {
+    padding-top: 10vh;
+    background:
+      radial-gradient(ellipse 60% 50% at 50% 0%, rgb(26 34 50 / 0.85), transparent 70%),
+      rgb(11 13 18 / 0.88);
+  }
+
+  .guide-rows {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4vh;
+    padding: 0.6vh;
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+
+  .guide .menu-row {
+    min-height: 6vh;
+  }
+
+  .guide-value {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .menu-row.focused .guide-value {
+    font-weight: 600;
+  }
+
+  .picker-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 3vw;
+    min-height: 7vh;
+    margin-top: 2vh;
+  }
+
+  .source {
+    margin: 0;
+    font-size: var(--text-s);
+    color: var(--ink-muted);
+  }
+
+  .picker-foot .menu-hints {
+    margin: 0;
+  }
+
+  /* Picked: the menu marker, under the picture or colour. */
+  .thumb.picked::after,
+  .preset.picked::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    bottom: -2.2vh;
+    width: 3.2vh;
+    height: 0.4vh;
+    translate: -50%;
+    border-radius: 0.2vh;
+    background: var(--focus);
+  }
+
+  .preset.picked::after {
+    bottom: -1.8vh;
+    width: 2vh;
+  }
+
+  .strip {
+    display: flex;
+    align-items: center;
+    gap: 1.6vw;
+    /* Room for the focus outline and the picked marker. */
+    padding: 0 1vw;
+    overflow: hidden;
+    mask-image: linear-gradient(to right, transparent, #000 1vw, #000 calc(100% - 4vw), transparent);
+  }
+
+  .thumb {
+    all: unset;
+    position: relative;
+    flex: none;
+    height: 30vh;
+    border-radius: 1vh;
+    outline: 0.5vh solid transparent;
+    outline-offset: 0.6vh;
+    transition: outline-color 120ms ease-out;
+    cursor: pointer;
+  }
+
+  .hero .thumb {
+    height: 22vh;
+  }
+
+  /* Logos are transparent: a dark checkerboard shows their edges. */
+  .logo .thumb {
+    height: 16vh;
+    background: repeating-conic-gradient(#232836 0 25%, #1b1f2a 0 50%) 0 0 / 2vh 2vh;
+  }
+
+  .thumb.focused,
+  .preset.focused {
+    outline-color: var(--focus);
+  }
+
+  /* Case tab: the case front in miniature (the 790 x 1012 template), then the colours. */
+  .painter {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4vw;
+  }
+
+  .case-preview {
+    height: 34vh;
+    aspect-ratio: 790 / 1012;
+    border-radius: 0.6vh;
+    box-shadow: inset 0 0 0 0.2vh rgb(255 255 255 / 0.14);
+  }
+
+  .paint {
+    display: grid;
+    gap: 2.4vh;
+    width: 32vw;
+  }
+
+  .presets {
+    display: grid;
+    grid-template-columns: repeat(6, 4.4vh);
+    gap: 2.2vh 1.6vw;
+    margin-bottom: 2vh;
+  }
+
+  .preset {
+    all: unset;
+    position: relative;
+    width: 4.4vh;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 0.2vh rgb(255 255 255 / 0.18);
+    outline: 0.5vh solid transparent;
+    outline-offset: 0.5vh;
+    transition: outline-color 120ms ease-out;
+    cursor: pointer;
+  }
+
+  .slider {
+    display: grid;
+    grid-template-columns: 11vw 1fr;
+    align-items: center;
+    font-size: 2.2vh;
+    color: rgb(245 247 255 / 0.6);
+  }
+
+  .slider.focused {
+    color: var(--focus);
+  }
+
+  .slider input {
+    appearance: none;
+    height: 2.4vh;
+    margin: 0;
+    border-radius: 1.2vh;
+    outline: 0.4vh solid transparent;
+    outline-offset: 0.5vh;
+    cursor: pointer;
+  }
+
+  .slider.focused input {
+    outline-color: var(--focus);
+  }
+
+  .slider input::-webkit-slider-thumb {
+    appearance: none;
+    width: 1.4vh;
+    height: 3.6vh;
+    border-radius: 0.7vh;
+    background: var(--focus);
+    box-shadow: 0 0 0 0.25vh rgb(5 6 10 / 0.7);
+  }
+
+  .thumb img {
+    display: block;
+    height: 100%;
+    max-width: 40vw;
+    object-fit: contain;
+    border-radius: inherit;
+  }
+
+  .status {
+    display: grid;
+    place-items: center;
+    margin: 0;
+    font-size: 2.6vh;
+    opacity: 0.75;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .thumb,
+    .preset {
+      transition: none;
+    }
+  }
+</style>

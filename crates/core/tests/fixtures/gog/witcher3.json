@@ -1,0 +1,17 @@
+{
+  "buildId": "54321",
+  "dependsOn": "",
+  "DIFVersion": "2",
+  "exe": "C:\\GOG Games\\The Witcher 3 Wild Hunt GOTY\\bin\\x64\\witcher3.exe",
+  "exeFile": "witcher3.exe",
+  "gameID": "1495134320",
+  "gameName": "The Witcher 3: Wild Hunt - Game of the Year Edition",
+  "language": "English",
+  "launchCommand": "\"C:\\GOG Games\\The Witcher 3 Wild Hunt GOTY\\bin\\x64\\witcher3.exe\" -skipintro",
+  "launchParam": "-skipintro -net \"some arg\"",
+  "path": "C:\\GOG Games\\The Witcher 3 Wild Hunt GOTY",
+  "productID": "1495134320",
+  "uninstallCommand": "\"C:\\GOG Games\\The Witcher 3 Wild Hunt GOTY\\unins000.exe\"",
+  "ver": "4.04",
+  "workingDir": "C:\\GOG Games\\The Witcher 3 Wild Hunt GOTY\\bin\\x64"
+}

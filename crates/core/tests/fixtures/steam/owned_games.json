@@ -1,0 +1,11 @@
+{
+  "response": {
+    "game_count": 3,
+    "games": [
+      {"appid": 620, "name": "Portal 2", "playtime_forever": 1234, "img_icon_url": "2e478fc6874d06ae5baf0d147f6f21203291aa02", "rtime_last_played": 1700000000},
+      {"appid": 1145360, "name": "Hades", "playtime_forever": 0, "img_icon_url": "abc", "rtime_last_played": 0},
+      {"appid": 228980, "name": "Steamworks Common Redistributables", "playtime_forever": 0},
+      {"appid": 400, "playtime_forever": 30}
+    ]
+  }
+}

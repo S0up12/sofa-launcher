@@ -1,0 +1,19 @@
+node_modules/
+dist/
+target/
+.venv/
+__pycache__/
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.log
+.claude/settings.local.json
+
+# Tauri generated schemas
+crates/shell/src-tauri/gen/
+
+# Machine-local cargo env (CMake path)
+.cargo/config.toml
+crates/setup/gen/

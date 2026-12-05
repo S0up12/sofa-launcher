@@ -1,0 +1,14 @@
+{
+	"FormatVersion": 0,
+	"bIsIncompleteInstall": false,
+	"LaunchExecutable": "",
+	"AppName": "a1b2c3d4e5f6DLC",
+	"CatalogItemId": "0123456789abcdef0123456789abcdef",
+	"CatalogNamespace": "fn",
+	"AppCategories": ["public", "addons", "applications"],
+	"DisplayName": "Fortnite - Some DLC",
+	"InstallLocation": "C:\\Program Files\\Epic Games\\Fortnite",
+	"MainGameCatalogItemId": "4fe75bbc5a674f4f9b356b5c90567da5",
+	"MainGameCatalogNamespace": "fn",
+	"MainGameAppName": "Fortnite"
+}

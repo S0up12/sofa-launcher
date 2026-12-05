@@ -1,0 +1,2 @@
+# Git hooks run in sh: keep LF on every checkout.
+.githooks/* text eol=lf

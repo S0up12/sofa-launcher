@@ -1,0 +1,116 @@
+//! What the Guide overlay does to the system: close the game, read and set the Windows
+//! power mode, swap the display. Blocking Win32 calls, all quick.
+
+use anyhow::{Context, bail};
+use sofa_core::ipc::PowerMode;
+use windows::Win32::Devices::Display::{
+    DISPLAYCONFIG_MODE_INFO, DISPLAYCONFIG_PATH_INFO, DISPLAYCONFIG_TOPOLOGY_ID,
+    DISPLAYCONFIG_TOPOLOGY_INTERNAL, GetDisplayConfigBufferSizes, QDC_DATABASE_CURRENT,
+    QueryDisplayConfig, SDC_APPLY, SDC_TOPOLOGY_EXTERNAL, SDC_TOPOLOGY_INTERNAL, SetDisplayConfig,
+};
+use windows::Win32::Foundation::{ERROR_SUCCESS, HWND, LPARAM, WPARAM};
+use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
+use windows::core::GUID;
+
+/// Ask a window to close, as its close button would (the game may ask to save first).
+pub fn close_window(hwnd: HWND) -> bool {
+    // SAFETY: posting a message to a window handle; a stale handle only fails.
+    unsafe { PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)) }.is_ok()
+}
+
+// The power-mode slider's overlay schemes. Not in the SDK headers; the calls Settings uses
+// (as documented by e.g. PowerToys and Lenovo Legion Toolkit).
+const EFFICIENCY: GUID = GUID::from_u128(0x961cc777_2547_4f9d_8174_7d86181b8a7a);
+const BALANCED: GUID = GUID::zeroed();
+const PERFORMANCE: GUID = GUID::from_u128(0xded574b5_45a0_4f42_8737_46345c09c238);
+
+// raw-dylib: the SDK import library lacks these exports.
+#[link(name = "powrprof", kind = "raw-dylib")]
+unsafe extern "system" {
+    fn PowerGetEffectiveOverlayScheme(guid: *mut GUID) -> u32;
+    fn PowerSetActiveOverlayScheme(guid: GUID) -> u32;
+}
+
+/// The current power mode; `None` if Windows has none (an older build, a custom plan).
+pub fn power_mode() -> Option<PowerMode> {
+    let mut guid = GUID::zeroed();
+    // SAFETY: writes one GUID.
+    if unsafe { PowerGetEffectiveOverlayScheme(&mut guid) } != 0 {
+        return None;
+    }
+    match guid {
+        EFFICIENCY => Some(PowerMode::Efficiency),
+        BALANCED => Some(PowerMode::Balanced),
+        PERFORMANCE => Some(PowerMode::Performance),
+        // ponytail: the battery-only "better battery" scheme reads as unknown.
+        _ => None,
+    }
+}
+
+pub fn set_power_mode(mode: PowerMode) -> anyhow::Result<()> {
+    let guid = match mode {
+        PowerMode::Efficiency => EFFICIENCY,
+        PowerMode::Balanced => BALANCED,
+        PowerMode::Performance => PERFORMANCE,
+    };
+    // SAFETY: plain call with a GUID by value.
+    let err = unsafe { PowerSetActiveOverlayScheme(guid) };
+    if err != 0 {
+        bail!("PowerSetActiveOverlayScheme failed: {err}");
+    }
+    Ok(())
+}
+
+/// Swap the output between the two displays: "PC screen only" becomes "second screen
+/// only" and anything else (second only, extend, duplicate) becomes "PC screen only",
+/// as Win+P does. Windows remembers each topology's resolution and refresh rate.
+pub fn swap_display() -> anyhow::Result<()> {
+    let to = if current_topology()? == DISPLAYCONFIG_TOPOLOGY_INTERNAL {
+        SDC_TOPOLOGY_EXTERNAL
+    } else {
+        SDC_TOPOLOGY_INTERNAL
+    };
+    // SAFETY: no arrays: the topology flag picks a stored configuration.
+    let err = unsafe { SetDisplayConfig(None, None, SDC_APPLY | to) };
+    if err != ERROR_SUCCESS.0 as i32 {
+        bail!("SetDisplayConfig failed: {err}");
+    }
+    Ok(())
+}
+
+fn current_topology() -> anyhow::Result<DISPLAYCONFIG_TOPOLOGY_ID> {
+    let (mut paths, mut modes) = (0u32, 0u32);
+    // SAFETY: the sizes size the arrays passed next.
+    unsafe { GetDisplayConfigBufferSizes(QDC_DATABASE_CURRENT, &mut paths, &mut modes) }
+        .ok()
+        .context("GetDisplayConfigBufferSizes")?;
+    let mut path_array = vec![DISPLAYCONFIG_PATH_INFO::default(); paths as usize];
+    let mut mode_array = vec![DISPLAYCONFIG_MODE_INFO::default(); modes as usize];
+    let mut topology = DISPLAYCONFIG_TOPOLOGY_ID::default();
+    // SAFETY: arrays as large as the counts say.
+    unsafe {
+        QueryDisplayConfig(
+            QDC_DATABASE_CURRENT,
+            &mut paths,
+            path_array.as_mut_ptr(),
+            &mut modes,
+            mode_array.as_mut_ptr(),
+            Some(&mut topology),
+        )
+    }
+    .ok()
+    .context("QueryDisplayConfig")?;
+    Ok(topology)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Reads only; never changes the mode or the displays.
+    #[test]
+    fn reads_power_mode_and_topology() {
+        println!("power mode: {:?}", power_mode());
+        println!("topology: {:?}", current_topology().unwrap());
+    }
+}

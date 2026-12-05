@@ -1,0 +1,233 @@
+/* sofa's design tokens. No accent colour: the launcher stays
+   neutral so the covers carry the colour. Sizes are in vh, so the 10-foot UI scales with the
+   screen, not with Windows' text scaling. */
+:root {
+  /* Palette */
+  --stage: #0b0d12;
+  --spotlight: #1a2232;
+  --ink: #e8eaf0;
+  --ink-muted: #b9bdc8;
+  --focus: #f5f7ff;
+  /* Ink and shade over anything (overlays, separators, hover) */
+  --veil: rgb(0 0 0 / 0.55);
+  --veil-strong: rgb(0 0 0 / 0.8);
+  --line: rgb(255 255 255 / 0.12);
+  --line-strong: rgb(255 255 255 / 0.2);
+
+  /* Type */
+  --font: "Manrope Variable", system-ui, sans-serif;
+  --text-xs: 1.8vh;
+  --text-s: 2.2vh;
+  --text-m: 2.6vh;
+  --text-l: 3.5vh;
+  --text-xl: 5vh;
+
+  /* Shape */
+  --radius-s: 0.6vh;
+  --radius-m: 1vh;
+  --radius-l: 2vh;
+}
+
+/* --- Menus (Settings, Case editor, ...): one look for every full-screen menu. ---------
+   The whole screen inside the TV safe area, under sofa's header (wordmark, count, clock),
+   in sofa's spotlight. Left: the title and the tabs (LB/RB); right: the page. */
+.menu {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: 22vw minmax(0, 62vw);
+  column-gap: 6vw;
+  padding: 16vh 6vw 5vh;
+  background:
+    radial-gradient(ellipse 60% 50% at 50% 0%, rgb(26 34 50 / 0.9), transparent 70%),
+    rgb(11 13 18 / 0.96);
+  color: var(--ink);
+}
+
+.menu-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4vh;
+  min-width: 0;
+}
+
+.menu-title {
+  margin: 0 0 4vh;
+  font-size: var(--text-l);
+  font-weight: 300;
+  letter-spacing: 0.04em;
+  color: var(--ink-muted);
+}
+
+/* Under the title: what the menu is about (a game's name). */
+.menu-subject {
+  margin: -3vh 0 4vh;
+  font-size: var(--text-m);
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+/* A tab; the current one is brighter, heavier and marked on its left edge. */
+.menu-tab {
+  all: unset;
+  position: relative;
+  padding: 1.2vh 0 1.2vh 1.4vw;
+  font-size: var(--text-l);
+  font-weight: 400;
+  color: var(--ink-muted);
+  opacity: 0.6;
+  cursor: pointer;
+  transition:
+    opacity 120ms ease-out,
+    color 120ms ease-out;
+}
+
+.menu-tab.on {
+  opacity: 1;
+  color: var(--focus);
+  font-weight: 600;
+}
+
+/* The marker: sofa's sign for "this one", also under picked art in the Case editor. */
+.menu-tab.on::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 1.4vh;
+  bottom: 1.4vh;
+  width: 0.4vh;
+  border-radius: 0.2vh;
+  background: var(--focus);
+}
+
+/* A tab with a change (Case editor) or with something new on it (an update). */
+.menu-tab.edited::after,
+.menu-tab.notice::after {
+  content: "";
+  display: inline-block;
+  width: 0.7vh;
+  height: 0.7vh;
+  margin-left: 0.8vw;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: 0.3em;
+}
+
+.menu-turn {
+  display: flex;
+  gap: 0.8vw;
+  margin: 3vh 0 0 1.4vw;
+  font-size: var(--text-s);
+  opacity: 0.75;
+}
+
+.menu-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+
+/* A page's rows. Focus: a lifted surface, an outline and brighter text (no bright slab on
+   a dark TV). */
+.menu-row {
+  all: unset;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2vw;
+  min-height: 7vh;
+  padding: 0 1.6vw;
+  border-radius: var(--radius-m);
+  font-size: var(--text-m);
+  color: var(--ink-muted);
+  cursor: pointer;
+  transition:
+    background-color 120ms ease-out,
+    color 120ms ease-out;
+}
+
+.menu-row.focused {
+  background: var(--spotlight);
+  color: var(--focus);
+  outline: 0.3vh solid var(--focus);
+  outline-offset: 0;
+}
+
+/* A heading over a group of rows. */
+.menu-group {
+  margin: 3vh 1.6vw 1vh;
+  font-size: var(--text-s);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--ink-muted);
+  opacity: 0.7;
+}
+
+.menu-group:first-child {
+  margin-top: 0;
+}
+
+/* Under the page: about the focused item, in its own strip so nothing overlaps. */
+.menu-note {
+  min-height: 7vh;
+  max-width: 60ch;
+  margin: 1.5vh 1.6vw 0;
+  padding-top: 1.5vh;
+  border-top: 0.15vh solid var(--line);
+  font-size: 2.4vh;
+  line-height: 1.4;
+  color: var(--ink-muted);
+}
+
+.menu-hints {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 1.6vw;
+  margin: 1vh 0 0;
+  font-size: 2.4vh;
+  opacity: 0.75;
+}
+
+/* Motion: a menu fades in; a new page (a tab, a setup step) fades in rising a little.
+   Off with Settings > Display > Fades (`.still` on the launcher) or reduced motion. */
+.menu {
+  animation: menu-in 180ms ease-out;
+}
+
+.menu-in {
+  animation: page-in 220ms ease-out;
+}
+
+@keyframes menu-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes page-in {
+  from {
+    opacity: 0;
+    translate: 0 1vh;
+  }
+}
+
+.still .menu,
+.still .menu-in {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .menu-tab,
+  .menu-row {
+    transition: none;
+  }
+
+  .menu,
+  .menu-in {
+    animation: none;
+  }
+}
