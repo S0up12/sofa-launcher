@@ -7,7 +7,7 @@
   <div class="wrap">
     <div class="top">
       <a class="brand" href="#top" aria-label="sofa, back to top"><Glyph size="1.4rem" /><span>sofa</span></a>
-      <p class="line">Get comfortable. Get sofa.</p>
+      <p class="line">Get comfy. Get sofa.</p>
       <ul>
         <li><a href={links.github}>GitHub</a></li>
         <li><a href={links.releases}>Releases</a></li>

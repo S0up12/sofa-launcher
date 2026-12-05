@@ -9,12 +9,12 @@
 <section id="download" aria-labelledby="download-title">
   <div class="wrap">
     <h2 id="download-title">Download sofa</h2>
-    <p class="lead">Free for Windows. Installers and release notes live on GitHub Releases.</p>
+    <p class="lead">Free for Windows. Installers and release notes are on GitHub Releases.</p>
     <a class="btn" href={links.download}>Download for Windows</a>
 
     <div class="support">
       <h3>Support sofa</h3>
-      <p>sofa is free. If it makes your couch better, you can chip in.</p>
+      <p>sofa is free. If you like it, you can chip in.</p>
       <ul>
         {#each support as s (s.name)}
           <li>

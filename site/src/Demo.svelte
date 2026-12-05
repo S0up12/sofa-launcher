@@ -293,7 +293,7 @@
 
   <div class="copy" bind:this={copy}>
     <div class="mark"><Glyph size="100%" /></div>
-    <h1 id="hero-title">Get comfortable.</h1>
+    <h1 id="hero-title">Get comfy.</h1>
     <p class="sub">sofa turns your Windows PC into a console for the couch. Pick up a controller and play.</p>
     <div class="actions">
       <a class="btn primary" href={links.download}>Download for Windows</a>

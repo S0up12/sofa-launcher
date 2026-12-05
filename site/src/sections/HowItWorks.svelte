@@ -2,7 +2,7 @@
 
 <section id="how-it-works" aria-labelledby="how-title">
   <div class="wrap">
-    <h2 id="how-title">Set up once. Then it is just the couch.</h2>
+    <h2 id="how-title">Set it up once, then use the couch.</h2>
     <ol>
       <li>
         <h3>Install sofa</h3>
@@ -10,11 +10,11 @@
       </li>
       <li>
         <h3>Connect your games and controller</h3>
-        <p>A short setup walks you through it with the pad: your controller, the sign-in PIN, your TV if you have a Samsung one, and a scan of your game stores.</p>
+        <p>Setup runs on the controller: pair it, set a sign-in PIN, add your TV if it is a Samsung, and scan your game stores.</p>
       </li>
       <li>
         <h3>Sit down</h3>
-        <p>Pick up the controller, choose a case and play. Press Guide any time to come back.</p>
+        <p>Pick up the controller, pick a game and play. Press Guide any time to come back.</p>
       </li>
     </ol>
   </div>
