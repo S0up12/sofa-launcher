@@ -115,6 +115,21 @@ impl Channel {
         }
     }
 
+    /// Whether the TV still answers on this session (a ping and its pong).
+    pub(crate) async fn ping(&mut self, timeout: Duration) -> bool {
+        let answered = async {
+            self.ws.send(Message::Ping(Vec::new().into())).await.ok()?;
+            loop {
+                match self.ws.next().await?.ok()? {
+                    Message::Pong(_) => return Some(()),
+                    Message::Close(_) => return None,
+                    _ => {}
+                }
+            }
+        };
+        matches!(tokio::time::timeout(timeout, answered).await, Ok(Some(())))
+    }
+
     /// Sends one key click (e.g. `KEY_POWER`).
     pub(crate) async fn send_key(&mut self, key: &str) -> Result<()> {
         self.ws

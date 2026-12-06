@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Context;
 use sofa_core::settings::{TvBrand, TvSettings};
-use sofa_tv::{LgTv, MacAddr, SamsungTv, Tv, wol};
+use sofa_tv::{LgTv, MacAddr, SamsungTv, Tv, TvError, wol};
 use tokio::sync::Mutex;
 use tokio::task::AbortHandle;
 use windows::Win32::System::RemoteDesktop::{
@@ -74,6 +74,9 @@ fn recent(logon: i64, now: i64) -> bool {
     logon > 0 && (0..limit).contains(&(now - logon))
 }
 
+/// How often the session for the next off is checked and, if needed, reopened.
+const WARM_EVERY: Duration = Duration::from_secs(10);
+
 /// Cheap to clone; all clones drive the same TV (one command at a time).
 #[derive(Clone)]
 pub struct TvControl {
@@ -81,6 +84,8 @@ pub struct TvControl {
     ip: Ipv4Addr,
     /// The running power-on task, if any (aborted by [`Self::power_off`]).
     on_task: Arc<std::sync::Mutex<Option<AbortHandle>>>,
+    /// The running keep-warm step, if any (aborted by [`Self::off`]: it holds the TV).
+    warm_step: Arc<std::sync::Mutex<Option<AbortHandle>>>,
     /// When an off last switched the TV off; cleared by [`Self::power_on`].
     off_at: Arc<std::sync::Mutex<Option<Instant>>>,
 }
@@ -107,8 +112,58 @@ impl TvControl {
             tv: Arc::new(Mutex::new(tv)),
             ip,
             on_task: Arc::default(),
+            warm_step: Arc::default(),
             off_at: Arc::default(),
         }
+    }
+
+    /// Keep a session to the TV open while it is on, so an off at sleep only has to send
+    /// the key. Ends when every clone of this control is gone, or when the TV refuses.
+    pub fn keep_warm(&self, events: EventSender) {
+        let tv = Arc::downgrade(&self.tv);
+        let step_handle = Arc::clone(&self.warm_step);
+        let on_task = Arc::clone(&self.on_task);
+        let off_at = Arc::clone(&self.off_at);
+        tokio::spawn(async move {
+            // One unanswered try can be a TV that is still booting; three are a prompt
+            // nobody accepts.
+            let mut unanswered = 0;
+            loop {
+                tokio::time::sleep(WARM_EVERY).await;
+                let Some(tv) = tv.upgrade() else { break };
+                if lock(&on_task).as_ref().is_some_and(|t| !t.is_finished())
+                    || lock(&off_at).is_some_and(|at| at.elapsed() < RECENT_OFF)
+                {
+                    continue;
+                }
+                let events = events.clone();
+                let step = tokio::spawn(async move {
+                    let mut tv = tv.lock().await;
+                    let before = tv.token().map(str::to_owned);
+                    let result = tv.keep_warm().await;
+                    let token = tv.token().map(str::to_owned);
+                    if token != before {
+                        send_token(&events, token);
+                    }
+                    result
+                });
+                *lock(&step_handle) = Some(step.abort_handle());
+                match step.await {
+                    Ok(Ok(true)) => unanswered = 0,
+                    Ok(Err(e)) => {
+                        // Asking again would put the Allow prompt on the TV every time.
+                        unanswered += u32::from(matches!(e, TvError::Timeout(_)));
+                        let refused = matches!(e, TvError::Unauthorized | TvError::Rejected { .. });
+                        if refused || unanswered >= 3 {
+                            tracing::warn!("TV refused a session, not asking again: {e}");
+                            break;
+                        }
+                        tracing::debug!("TV keep-warm: {e}");
+                    }
+                    _ => {}
+                }
+            }
+        });
     }
 
     /// Switch the TV off in the background. `ack` (if any) is released when done or after
@@ -131,6 +186,9 @@ impl TvControl {
         {
             tracing::info!("aborting TV power-on in progress");
             on.abort();
+        }
+        if let Some(step) = lock(&self.warm_step).take() {
+            step.abort();
         }
         let tv = Arc::clone(&self.tv);
         let off_at = Arc::clone(&self.off_at);
@@ -175,6 +233,8 @@ impl TvControl {
                     .await
                     .unwrap_or_else(|_| vec![wol::guess_broadcast(ip), Ipv4Addr::BROADCAST]);
                 let mut tv = tv.lock().await;
+                // This follows a wake: a session from before the sleep is dead.
+                tv.drop_warm();
                 let result = tv.power_on(&targets).await;
                 (result, tv.token().map(str::to_owned))
             };

@@ -59,6 +59,21 @@ impl Tv {
         }
     }
 
+    /// Keeps a session ready for [`Self::power_off`] (see [`SamsungTv::keep_warm`]).
+    pub async fn keep_warm(&mut self) -> Result<bool> {
+        match self {
+            Tv::Samsung(tv) => tv.keep_warm().await,
+            Tv::Lg(_) => Ok(false),
+        }
+    }
+
+    /// Forgets that session.
+    pub fn drop_warm(&mut self) {
+        if let Tv::Samsung(tv) = self {
+            tv.drop_warm();
+        }
+    }
+
     /// Current power state.
     pub async fn power_state(&self) -> Result<PowerState> {
         match self {

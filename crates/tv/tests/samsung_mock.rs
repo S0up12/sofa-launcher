@@ -158,6 +158,35 @@ async fn power_off_when_on_sends_key_power() {
 }
 
 #[tokio::test]
+async fn power_off_uses_the_session_kept_warm() {
+    let wss = dropping_server().await;
+    let rest = rest_server(r#"{"device":{"PowerState":"on"}}"#.into()).await;
+    // Accepts one session only: a second connect would fail.
+    let (ws, mut rx) = ws_server(CONNECT_NO_TOKEN).await;
+    let mut tv = tv(SamsungPorts { rest, ws, wss });
+
+    assert!(tv.keep_warm().await.unwrap());
+    // The ping on the open session is answered.
+    assert!(tv.keep_warm().await.unwrap());
+    assert!(tv.power_off().await.unwrap());
+    let _uri = recv(&mut rx).await;
+    assert_key_power(&recv(&mut rx).await);
+}
+
+#[tokio::test]
+async fn nothing_is_kept_warm_for_a_tv_that_is_not_on() {
+    let dead = dropping_server().await;
+    let rest = rest_server(r#"{"device":{"PowerState":"standby"}}"#.into()).await;
+    let mut tv = tv(SamsungPorts {
+        rest,
+        ws: dead,
+        wss: dead,
+    });
+
+    assert!(!tv.keep_warm().await.unwrap());
+}
+
+#[tokio::test]
 async fn power_off_in_standby_does_nothing() {
     let dead = dropping_server().await;
     let rest = rest_server(r#"{"device":{"PowerState":"standby"}}"#.into()).await;
@@ -224,4 +253,29 @@ async fn wol_send_errors_do_not_abort_power_on() {
     let err = tv.power_on(&unspecified).await.unwrap_err();
     assert!(matches!(err, TvError::WakeTimeout), "{err:?}");
     assert!(start.elapsed() >= Duration::from_millis(600));
+}
+
+#[tokio::test]
+async fn power_off_sends_on_the_open_session_when_the_state_check_fails() {
+    let wss = dropping_server().await;
+    let (l, rest) = listener().await;
+    // Answers one state check, then is gone: the network going down at sleep.
+    tokio::spawn(async move {
+        let (mut sock, _) = l.accept().await.unwrap();
+        drop(l);
+        let _ = sock.read(&mut [0; 2048]).await;
+        let body = r#"{"device":{"PowerState":"on"}}"#;
+        let resp = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        let _ = sock.write_all(resp.as_bytes()).await;
+    });
+    let (ws, mut rx) = ws_server(CONNECT_NO_TOKEN).await;
+    let mut tv = tv(SamsungPorts { rest, ws, wss });
+
+    assert!(tv.keep_warm().await.unwrap());
+    assert!(tv.power_off().await.unwrap());
+    let _uri = recv(&mut rx).await;
+    assert_key_power(&recv(&mut rx).await);
 }

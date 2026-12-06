@@ -87,6 +87,11 @@ impl Default for SamsungTimeouts {
     }
 }
 
+/// How long an open session may take to answer a ping.
+/// How long `power_off` waits for the state when it already has a session open.
+const WARM_STATE_LIMIT: Duration = Duration::from_millis(70);
+const PING_LIMIT: Duration = Duration::from_secs(1);
+
 /// Resend Wake-on-LAN this often while waiting (NICs can miss the first burst).
 const WOL_RESEND: Duration = Duration::from_secs(5);
 
@@ -116,6 +121,24 @@ pub struct SamsungTv {
     pub ports: SamsungPorts,
     /// Step time limits.
     pub timeouts: SamsungTimeouts,
+    /// A session opened ahead of time by [`Self::keep_warm`].
+    warm: Warm,
+}
+
+/// The open session belongs to one value: a clone starts without it.
+#[derive(Default)]
+struct Warm(Option<Box<Channel>>);
+
+impl Clone for Warm {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+impl std::fmt::Debug for Warm {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.0.is_some() { "open" } else { "none" })
+    }
 }
 
 impl SamsungTv {
@@ -128,6 +151,7 @@ impl SamsungTv {
             app_name: DEFAULT_APP_NAME.to_owned(),
             ports: SamsungPorts::default(),
             timeouts: SamsungTimeouts::default(),
+            warm: Warm::default(),
         }
     }
 
@@ -205,14 +229,56 @@ impl SamsungTv {
         }
     }
 
+    /// Keeps a session open while the TV is On, for [`Self::power_off`]: at sleep the
+    /// network is gone before a new one is set up. Call every few seconds; returns
+    /// whether a session is open. Sends no key.
+    pub async fn keep_warm(&mut self) -> Result<bool> {
+        if self.power_state().await != PowerState::On {
+            self.drop_warm();
+            return Ok(false);
+        }
+        if let Some(channel) = self.warm.0.as_mut() {
+            if channel.ping(PING_LIMIT).await {
+                return Ok(true);
+            }
+            self.drop_warm();
+        }
+        self.warm.0 = Some(Box::new(self.open(self.timeouts.accept).await?));
+        // Info level: a TV that ignores pings shows up as this line every few seconds.
+        tracing::info!("TV: opened a session to keep ready");
+        Ok(true)
+    }
+
+    /// Forgets the open session (after a sleep it is dead, though a send may not say so).
+    pub fn drop_warm(&mut self) {
+        self.warm.0 = None;
+    }
+
     /// Turns the TV off, but only if it is On (never toggles blindly).
     /// Returns whether a key was sent.
     pub async fn power_off(&mut self) -> Result<bool> {
         let start = Instant::now();
-        let state = self.power_state().await;
+        // With a session open, don't let a slow or failing state check (the network is
+        // going down) stop the key: only a TV that says it is not On does.
+        let warm = self.warm.0.take();
+        let state = match &warm {
+            Some(_) => tokio::time::timeout(WARM_STATE_LIMIT, self.power_state())
+                .await
+                .unwrap_or(PowerState::Unreachable),
+            None => self.power_state().await,
+        };
         tracing::debug!(?state, elapsed = ?start.elapsed(), "TV off: state");
-        if state != PowerState::On {
+        let blind = warm.is_some() && state == PowerState::Unreachable;
+        if state != PowerState::On && !blind {
             return Ok(false);
+        }
+        if let Some(mut channel) = warm {
+            let sent = channel.send_key(KEY_POWER).await;
+            tracing::debug!(elapsed = ?start.elapsed(), ok = sent.is_ok(), "TV off: key sent (open session)");
+            channel.close(sent.is_ok()).await;
+            if sent.is_ok() {
+                return Ok(true);
+            }
         }
         let mut channel = self.open(self.timeouts.accept).await?;
         tracing::debug!(elapsed = ?start.elapsed(), "TV off: channel open");

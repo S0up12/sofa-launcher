@@ -840,6 +840,7 @@ impl Dispatcher {
         for action in startup_actions(&self.settings) {
             let _ = self.perform(action);
         }
+        self.keep_tv_warm();
         // Booted or signed in just now: no resume event will switch the TV on.
         if self.snapshot().tv_on_on_wake && crate::tv::just_signed_in() {
             tracing::info!("just signed in: switching the TV on");
@@ -1069,6 +1070,15 @@ impl Dispatcher {
         }
     }
 
+    /// Only for a TV that is switched off with the PC.
+    fn keep_tv_warm(&mut self) {
+        if self.snapshot().tv_off_on_sleep
+            && let Some(tv) = &self.engines.tv
+        {
+            tv.keep_warm(self.events.clone());
+        }
+    }
+
     fn setup_done(&mut self, done: setup::SetupDone) {
         match done {
             setup::SetupDone::Tvs(tvs) => self.pipe.send(ToShell::Tvs { tvs }),
@@ -1078,6 +1088,7 @@ impl Dispatcher {
                     .inspect_err(|e| tracing::error!("TV control disabled: {e:#}"))
                     .ok();
                 self.settings.tv = Some(tv);
+                self.keep_tv_warm();
                 config::save(&self.settings, self.settings_path.as_deref());
                 self.send_settings();
                 self.pipe.send(ToShell::TvPaired { problem: None });
