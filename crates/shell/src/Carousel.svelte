@@ -16,7 +16,7 @@
     type CaseColor,
     type GameTile,
   } from "./library";
-  import { Stage, place, span, type Item } from "./stage";
+  import { Stage, place, placeFlat, span, spanFlat, type Flat, type Item } from "./stage";
   import { playTrailer } from "./trailer";
 
   type Props = {
@@ -29,7 +29,10 @@
     onpick: (index: number) => void;
     /** The wall's middle column (as a case index); the focus's when not given. */
     anchor?: number;
-    /** The mouse came over another case (Wall only: the rows would slide under it). */
+    /** Desktop's flat wall, scrolled to row `top`. */
+    flat: Flat;
+    top: number;
+    /** The mouse came over another case (the walls only: the rows would slide under it). */
     onhover?: (index: number) => void;
     /** The cases were dragged a step: 1 to the next, -1 back. */
     ondrag?: (dir: 1 | -1) => void;
@@ -78,6 +81,8 @@
     onhover,
     ondrag,
     anchor,
+    flat,
+    top,
     blur,
     backlight,
     reflections,
@@ -126,7 +131,7 @@
     return () => s.destroy();
   });
 
-  const range = $derived(span(focused, layout, anchor ?? focused));
+  const range = $derived(layout === "desktop" ? spanFlat(top, flat) : span(focused, layout, anchor ?? focused));
   $effect(() => {
     const [lo, hi] = range;
     const items: Item[] = tiles.slice(lo, hi).map((t, j) => {
@@ -134,7 +139,7 @@
       return {
         key: t.id,
         focused: i === focused,
-        place: place(i, focused, layout, anchor ?? focused),
+        place: layout === "desktop" ? placeFlat(i, focused, top, flat) : place(i, focused, layout, anchor ?? focused),
         look: {
           title: t.title,
           store: STORE[t.source],
@@ -162,6 +167,8 @@
       playing,
       restored,
       asleep: asleep || hidden,
+      // A whole row comes in at once: spread out, so scrolling stays smooth.
+      paints: layout === "desktop" ? 1 : undefined,
     });
   });
   // The mouse over the focused case turns it like the right stick (the stick wins while
@@ -191,13 +198,17 @@
   function down(e: PointerEvent) {
     if (e.button !== 0) return;
     // About a case's width on the wall, less in the rows, where the cases overlap.
-    drag = new Drag(e.clientX, innerHeight * (layout === "wall" ? 0.13 : 0.07));
+    // Desktop: a row, up or down.
+    drag =
+      layout === "desktop"
+        ? new Drag(e.clientY, (innerHeight * flat.rowStep) / 100)
+        : new Drag(e.clientX, innerHeight * (layout === "wall" ? 0.13 : 0.07));
     dragged = false;
     canvas.setPointerCapture(e.pointerId);
   }
   function move(e: PointerEvent) {
     if (!drag) return;
-    const n = drag.to(e.clientX);
+    const n = drag.to(layout === "desktop" ? e.clientY : e.clientX);
     if (drag.started) dragged = true;
     for (let i = 0; i < Math.abs(n); i++) ondrag?.(n > 0 ? 1 : -1);
   }
@@ -205,7 +216,7 @@
   function hover(x: number, y: number, over: boolean) {
     if (drag) return; // the case under the cursor changes with every step
     const key = over ? stage?.pick(x, y) : undefined;
-    if (key && layout === "wall" && key !== tile?.id) {
+    if (key && (layout === "wall" || layout === "desktop") && key !== tile?.id) {
       const i = tiles.findIndex((t) => t.id === key);
       if (i >= 0) onhover?.(i);
     }
@@ -350,6 +361,7 @@
     hidden && "gone",
   ]}
   style:--logo-scale={logoSize / 100}
+  style:--wall="{flat.left}vh"
 >
   <div class={["hero", { off: trailerOn, cut: !motion.fades }]} style:--blur="{blur * 0.04}vh">
     <div bind:this={heroes} ontransitionend={heroFaded}></div>
@@ -604,6 +616,62 @@
     right: auto;
     max-width: 60vw;
     text-align: left;
+  }
+
+  /* Desktop: one line under the flat wall, the title at its left and the buttons in the
+     corner at the right (App's legend goes between them). */
+  .desktop {
+    /* As the details, and the stage's FLAT. */
+    --floor: 73%;
+  }
+
+  /* No floor to stand on. */
+  .desktop:not(.lowered)::before {
+    content: none;
+  }
+
+  /* The rows scroll away under the header and the title. */
+  .desktop:not(.lowered, .playing) canvas {
+    mask-image: linear-gradient(transparent 11vh, #000 14vh, #000 84vh, transparent 89vh);
+  }
+
+  .desktop:not(.lowered, .playing) .info {
+    left: var(--wall);
+    bottom: 3vh;
+    height: 8vh;
+    display: grid;
+    grid-template: minmax(0, 1fr) auto / minmax(0, 44vh) auto;
+    justify-content: space-between;
+    align-items: center;
+    column-gap: 3vh;
+    text-align: left;
+  }
+
+  .desktop:not(.lowered, .playing) .info h2 {
+    font-size: 3vh;
+    line-height: 1.2;
+  }
+
+  .desktop:not(.lowered, .playing) .info .logo {
+    --logo-size: calc(8vh * var(--logo-scale));
+    display: block;
+    max-height: 5vh;
+    max-width: 100%;
+    object-position: left;
+  }
+
+  .desktop:not(.lowered, .playing) .info p {
+    margin: 0;
+    min-height: 2.8vh;
+    font-size: 2vh;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .desktop:not(.lowered, .playing) .info :global(.row) {
+    grid-area: 1 / 2 / 3 / 3;
+    margin: 0;
   }
 
   /* Details: beside the case (centred at 24% of the width, ~21vh half wide; see the

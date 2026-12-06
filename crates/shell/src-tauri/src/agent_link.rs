@@ -576,6 +576,7 @@ mod tests {
             grid: None,
             hero: None,
             logo: None,
+            icon: None,
         }
     }
 

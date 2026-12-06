@@ -135,7 +135,7 @@
     value: scope,
     choices: [{ value: "all", label: "All layouts" }, ...LAYOUTS.map((l) => ({ value: l, label: LAYOUT_LABEL[l] }))],
     set: (v) => (scope = v as typeof scope),
-    note: "Coverflow, Shelf and Wall can each have their own logo size, backlight, reflections and case look",
+    note: "Each layout can have its own logo size, backlight, reflections and case look",
   });
 
   const CASE_COLORS: Choice[] = [

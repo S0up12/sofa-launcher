@@ -45,6 +45,10 @@ pub enum AgentEvent {
     },
     /// [`crate::steamgriddb::fill`] is done.
     ArtFillDone,
+    /// List icons of games asked ((id, file; `None`: there is none)), see [`crate::icons`].
+    IconsFetched(Vec<(String, Option<std::path::PathBuf>)>),
+    /// [`crate::icons::fill`] is done.
+    IconFillDone,
     /// Setup work finished (see [`crate::setup`]).
     Setup(crate::setup::SetupDone),
     /// An update check finished ([`crate::update::check`]): a newer release, if any; `Err`:

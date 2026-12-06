@@ -47,6 +47,9 @@ pub struct GameTile {
     /// Transparent title logo (local file path).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub logo: Option<String>,
+    /// Square icon for the game list (local file path).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
     /// The user's case colour; none follows the setting.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub case_color: Option<CaseColor>,
@@ -89,6 +92,7 @@ impl From<&Game> for GameTile {
             grid: path(&game.art.grid),
             hero: path(&game.art.hero),
             logo: path(&game.art.logo),
+            icon: path(&game.art.icon),
             case_color: game.case_color,
             art_fit: game.art_fit,
             art_search: Some(game.art.search.clone()).filter(|s| !s.is_empty()),
@@ -113,6 +117,7 @@ impl GameTile {
         self.grid = None;
         self.hero = None;
         self.logo = None;
+        self.icon = None;
         self
     }
 }
@@ -190,7 +195,8 @@ mod tests {
         g.art.grid = Some(PathBuf::from("a.png"));
         g.art.hero = Some(PathBuf::from("b.png"));
         g.art.logo = Some(PathBuf::from("c.png"));
+        g.art.icon = Some(PathBuf::from("d.png"));
         let t = GameTile::from(&g).without_art();
-        assert_eq!((t.grid, t.hero, t.logo), (None, None, None));
+        assert_eq!((t.grid, t.hero, t.logo, t.icon), (None, None, None, None));
     }
 }

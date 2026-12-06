@@ -1,6 +1,6 @@
 //! Steam's local app caches, read without the network or a key: which apps the account
 //! owns (`appcache\packageinfo.vdf`, the packages of its licences) and what each app is
-//! (`appcache\appinfo.vdf`, its type and name). The Steam client keeps both current while
+//! (`appcache\appinfo.vdf`, its type, name and icons). The Steam client keeps both current while
 //! it runs.
 
 use std::collections::HashSet;
@@ -37,6 +37,10 @@ pub struct AppInfo {
     /// `game`, `dlc`, `tool`, `music`, ... (as Steam writes it).
     pub kind: String,
     pub name: String,
+    /// Hash naming the client's 32 px list icon (jpg); empty: none.
+    pub icon: String,
+    /// Hash naming the desktop shortcut's `.ico`; empty: none.
+    pub client_icon: String,
 }
 
 /// Every app id in the packages of `packageinfo.vdf` (versions 27 and 28).
@@ -69,7 +73,7 @@ pub fn package_apps(bytes: &[u8]) -> Option<HashSet<u32>> {
     }
 }
 
-/// Type and name of every app in `appinfo.vdf` (versions 28 and 29). An app whose data
+/// Type, name and icons of every app in `appinfo.vdf` (versions 28 and 29). An app whose data
 /// does not parse is skipped.
 pub fn app_info(bytes: &[u8]) -> Option<Vec<AppInfo>> {
     let mut r = Reader::new(bytes);
@@ -110,6 +114,8 @@ pub fn app_info(bytes: &[u8]) -> Option<Vec<AppInfo>> {
                 id,
                 kind: text("type"),
                 name: text("name"),
+                icon: text("icon"),
+                client_icon: text("clienticon"),
             });
         }
         r.at = end;
@@ -260,7 +266,12 @@ mod tests {
     #[test]
     fn reads_app_types_and_names() {
         let app = |id: u32, kind: &str, name: &str| {
-            let common = kv(&[(1, "type", cstr(kind)), (1, "name", cstr(name))]);
+            let common = kv(&[
+                (1, "type", cstr(kind)),
+                (1, "name", cstr(name)),
+                (1, "clienticon", cstr("c1")),
+                (1, "icon", cstr("1c")),
+            ]);
             let data = kv(&[(0, "appinfo", kv(&[(0, "common", common)]))]);
             let mut entry = id.to_le_bytes().to_vec();
             let body = [vec![0; 4 + 4 + 8 + 20 + 4 + 20], data].concat();
@@ -280,7 +291,9 @@ mod tests {
             AppInfo {
                 id: 620,
                 kind: "Game".into(),
-                name: "Portal 2".into()
+                name: "Portal 2".into(),
+                icon: "1c".into(),
+                client_icon: "c1".into(),
             }
         );
         assert_eq!(apps[1].kind, "DLC");

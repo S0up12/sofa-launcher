@@ -2,7 +2,7 @@
   // The hero IS the launcher stage (crates/shell/src/stage.ts): copy on top, cases on the floor below.
   // three.js is a lazy chunk, started right after first paint.
   import { onMount } from "svelte";
-  import { Drag, LAYOUTS, LAYOUT_LABEL, WALL_ROWS, moveInLayout, shiftedWall, type Layout, type Nav } from "../../crates/shell/src/grid";
+  import { Drag, STAGE_LAYOUTS as LAYOUTS, LAYOUT_LABEL, WALL_ROWS, moveInLayout, shiftedWall, type StageLayout as Layout, type Nav } from "../../crates/shell/src/grid";
   import { tileHue } from "../../crates/shell/src/library";
   import type { Stage, Item } from "../../crates/shell/src/stage";
   import Glyph from "./sections/Glyph.svelte";

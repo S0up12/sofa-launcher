@@ -158,7 +158,7 @@ export const DEFAULT_SETTINGS: Settings = {
     },
     developer_mode: false,
     showcase_mode: false,
-    layouts: { coverflow: { ...NO_LOOK }, shelf: { ...NO_LOOK }, wall: { ...NO_LOOK } },
+    layouts: { coverflow: { ...NO_LOOK }, shelf: { ...NO_LOOK }, wall: { ...NO_LOOK }, desktop: { ...NO_LOOK } },
     presets: [],
   },
   input: { enabled: true, mouse_stick: "right", deadzone: 0.15, mouse_speed: 1400, mouse_curve: 2, scroll_speed: 12, osk_pointer: false },
@@ -297,7 +297,7 @@ const demoGames: GameTile[] = [
   { id: "gog:1207664663", title: "The Witcher 3: Wild Hunt", source: "gog", installed: true },
   { id: "steam:228980", title: "Steamworks Common Redistributables", source: "steam", installed: false, hidden: true },
   { id: "exe:5f0e3c1a9b2d4e67", title: "DOOM", source: "manual", installed: true },
-  { id: "steam:1245620", title: "ELDEN RING", source: "steam", installed: true },
+  { id: "steam:1245620", title: "ELDEN RING", source: "steam", installed: true, icon: "https://shared.akamai.steamstatic.com/community_assets/images/apps/1245620/b6e290dd5a92ce98f89089a207733c70c41a1871.jpg" },
   { id: "epic:Celeste", title: "Celeste", source: "epic", installed: false },
   { id: "xbox:9NKX70BBCDRN", title: "Forza Horizon 5", source: "xbox", installed: true },
   // Made-up titles so the preview has enough cases for the carousel and the wall.
@@ -316,6 +316,7 @@ const demoGames: GameTile[] = [
     playtime_secs: (i * 7919) % 40_000,
     last_played: i % 4 === 0 ? 1_789_000_000 + i * 50_000 : undefined,
     ...(i % 4 === 1 ? { grid: mockThumb("grid", i), hero: mockThumb("hero", i), logo: mockThumb("logo", i) } : {}),
+    ...(i % 5 !== 3 ? { icon: mockIcon(i) } : {}),
     ...(i % 3 !== 2
       ? {
           about: {
@@ -825,6 +826,12 @@ export function onArt(handler: (art: ArtChoices) => void): () => void {
     mockArtListeners.delete(handler);
     stop();
   };
+}
+
+/** A list icon for the browser preview: a ring on a colour. */
+function mockIcon(i: number): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="hsl(${i * 67} 55% 30%)"/><circle cx="32" cy="32" r="${12 + (i % 4) * 3}" fill="none" stroke="#fff" stroke-width="7"/></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
 /** A flat SVG standing in for a SteamGridDB image in the browser preview. */

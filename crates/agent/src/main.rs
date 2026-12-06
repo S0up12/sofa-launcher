@@ -20,6 +20,7 @@ mod dispatcher;
 mod events;
 mod foreground;
 mod ico;
+mod icons;
 mod launch;
 mod library;
 mod logging;

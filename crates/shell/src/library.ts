@@ -43,6 +43,8 @@ export type GameTile = {
   hero?: string;
   /** Local path of the transparent title logo. */
   logo?: string;
+  /** Local path of the square list icon. */
+  icon?: string;
   /** The user's case colour for this game; none follows the setting. */
   case_color?: CaseColor;
   /** The user's placement of the cover under the case header; without the header it fills. */

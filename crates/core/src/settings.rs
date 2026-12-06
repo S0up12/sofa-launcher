@@ -105,7 +105,12 @@ impl Settings {
         s.ui.background_blur = s.ui.background_blur.min(100);
         s.ui.idle_dim = s.ui.idle_dim.min(60);
         let looks = &mut s.ui.layouts;
-        for look in [&mut looks.coverflow, &mut looks.shelf, &mut looks.wall] {
+        for look in [
+            &mut looks.coverflow,
+            &mut looks.shelf,
+            &mut looks.wall,
+            &mut looks.desktop,
+        ] {
             look.logo_size = look.logo_size.map(|v| v.clamp(50, 150));
         }
         Ok(s)
@@ -214,6 +219,8 @@ pub enum CaseLayout {
     Coverflow,
     Shelf,
     Wall,
+    /// A game list beside a flat wall, for keyboard and mouse.
+    Desktop,
 }
 
 /// Colour of the cases' plastic (favourites are gold either way).
@@ -333,6 +340,7 @@ pub struct LayoutLooks {
     pub coverflow: LayoutLook,
     pub shelf: LayoutLook,
     pub wall: LayoutLook,
+    pub desktop: LayoutLook,
 }
 
 /// A named set of Display settings: the `/ui` values the launcher's Display page shows
@@ -752,6 +760,21 @@ mod tests {
             .with_change("/ui/hidden_layouts", serde_json::json!(["shelf"]))
             .unwrap();
         assert_eq!(s.ui.hidden_layouts, [CaseLayout::Shelf]);
+        // From before the Desktop layout.
+        let s: Settings = serde_json::from_str(
+            r#"{"ui":{"default_layout":"wall","layouts":{"wall":{"backlight":false}}}}"#,
+        )
+        .unwrap();
+        assert_eq!(s.ui.layouts.wall.backlight, Some(false));
+        assert_eq!(s.ui.layouts.desktop, LayoutLook::default());
+        let s = s
+            .with_changes(vec![
+                ("/ui/default_layout".into(), "desktop".into()),
+                ("/ui/layouts/desktop/logo_size".into(), 200.into()),
+            ])
+            .unwrap();
+        assert_eq!(s.ui.default_layout, CaseLayout::Desktop);
+        assert_eq!(s.ui.layouts.desktop.logo_size, Some(150), "clamped");
     }
 
     #[test]

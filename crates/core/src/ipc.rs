@@ -659,6 +659,7 @@ mod tests {
             grid: art("grid"),
             hero: art("hero"),
             logo: art("logo"),
+            icon: None,
             case_color: Some(CaseColor::Platform),
             art_fit: None,
             art_search: None,

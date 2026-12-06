@@ -7,7 +7,7 @@
 // standing on the --floor line.
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { WALL_ROWS, type Layout } from "./grid";
+import { WALL_ROWS, type StageLayout } from "./grid";
 import type { ArtFit } from "./library";
 
 /** The front insert in px (the PS5 template's rims, narrowed so the cover window is 2:3 like
@@ -62,7 +62,17 @@ const WALL_STEP = (W * WALL_SCALE + WALL_GAP) / WALL_RADIUS;
 /** Degrees of turn per percent of right stick: 25° at full tilt. */
 const TILT = 0.25;
 
-export type Place = { x: number; y: number; z: number; ry: number; s: number; opacity: number; reflect: boolean };
+/** `straight`: seen from right in front wherever it stands, so it shows no side (see `animate`). */
+export type Place = {
+  x: number;
+  y: number;
+  z: number;
+  ry: number;
+  s: number;
+  opacity: number;
+  reflect: boolean;
+  straight?: boolean;
+};
 
 /** The case being launched: case and standing disc centred on the stage, the spine showing. */
 const PLAY: Place = {
@@ -83,7 +93,7 @@ const DETAILS_AT = 0.24;
 /** Where case `i` stands (bottom centre, on the floor line) for this layout and focus.
  *  The wall turns to `anchor`'s column (the focus's with a pad; with the mouse it stays
  *  put and the focus only comes forward). */
-export function place(i: number, focused: number, layout: Layout, anchor = focused): Place {
+export function place(i: number, focused: number, layout: StageLayout, anchor = focused): Place {
   const d = i - focused;
   const sg = Math.sign(d);
   const n = Math.abs(d);
@@ -131,13 +141,75 @@ export function place(i: number, focused: number, layout: Layout, anchor = focus
 }
 
 /** Indices [lo, hi) that have a case on stage (the wall's around `anchor`). */
-export function span(focused: number, layout: Layout, anchor = focused): [number, number] {
+export function span(focused: number, layout: StageLayout, anchor = focused): [number, number] {
   if (layout === "wall") {
     const col = Math.floor(anchor / WALL_ROWS);
     return [Math.max(0, (col - WALL_SPAN) * WALL_ROWS), (col + WALL_SPAN + 1) * WALL_ROWS];
   }
   const back = layout === "shelf" ? 1 : COVER_SPAN;
   return [Math.max(0, focused - back), focused + (layout === "shelf" ? SHELF_SPAN : COVER_SPAN) + 1];
+}
+
+/** The flat wall (Desktop) between the header and the title bar, and its floor line (as
+ *  `.desktop` in Carousel), in vh from the top; the narrowest case, the most per row (a wider
+ *  window gets larger cases) and the gaps, in vh. */
+const FLAT = { top: 15, bottom: 88, floor: 73, minW: 11.6, maxCols: 8, gapX: 2, gapY: 2.6 };
+/** The focused case stands this far forward, clear of its neighbours, and this much larger. */
+const FLAT_POP = { z: 6, s: 1.1 };
+
+/** The flat wall for a window, in vh: the game list's width and where the wall starts beside
+ *  it, the case size, and the whole rows in view (a part of the next one shows under them). */
+export type Flat = {
+  list: number;
+  left: number;
+  cols: number;
+  rows: number;
+  colStep: number;
+  rowStep: number;
+  caseH: number;
+  /** The window's width. */
+  width: number;
+};
+
+/** As many cases per row as fit (at most `maxCols`), filling the width left of the list. `width` in vh. */
+export function flatGrid(width: number): Flat {
+  const margin = 0.05 * width; // the safe area, as the header
+  const list = Math.max(26, Math.min(38, 0.19 * width));
+  const left = margin + list + 3;
+  const room = width - margin - left + FLAT.gapX;
+  const cols = Math.min(FLAT.maxCols, Math.max(2, Math.floor(room / (FLAT.minW + FLAT.gapX))));
+  const colStep = room / cols;
+  const caseH = ((colStep - FLAT.gapX) * H) / W;
+  const rowStep = caseH + FLAT.gapY;
+  const rows = Math.max(1, Math.floor((FLAT.bottom - FLAT.top + FLAT.gapY) / rowStep));
+  return { list, left, cols, rows, colStep, rowStep, caseH, width };
+}
+
+/** Where case `i` stands on the flat wall scrolled to row `top`. */
+export function placeFlat(i: number, focused: number, top: number, g: Flat): Place {
+  const row = Math.floor(i / g.cols) - top;
+  const on = i === focused;
+  const pop = on ? FLAT_POP.s : 1;
+  // Nearer the eye (150 away) a case looks larger: undone, so `pop` is what it grows.
+  const z = on ? FLAT_POP.z : 0;
+  const h = g.caseH * pop * ((150 - z) / 150);
+  const middle = FLAT.top + row * g.rowStep + g.caseH / 2;
+  return {
+    x: g.left + (i % g.cols) * g.colStep + (g.colStep - FLAT.gapX) / 2 - g.width / 2,
+    y: FLAT.floor - middle - h / 2,
+    z,
+    ry: 0,
+    s: h / H,
+    straight: true,
+    // A row either side is ready, unseen, for the next step.
+    opacity: row < 0 || row > g.rows ? 0 : 1,
+    reflect: false,
+  };
+}
+
+/** As `span`, for the flat wall. */
+export function spanFlat(top: number, g: Flat): [number, number] {
+  return [Math.max(0, (top - 1) * g.cols), (top + g.rows + 2) * g.cols];
 }
 
 /** What is printed on a case. */
@@ -182,6 +254,8 @@ export type Options = {
   /** Nothing to draw (a game in front, or the Guide menu over it): no frames, everything
    *  stays as it is until woken. */
   asleep?: boolean;
+  /** Cases painted per frame (default PAINTS_PER_FRAME). */
+  paints?: number;
 };
 
 /** One animated value: springs (with a little overshoot) or eases toward `to`. */
@@ -256,8 +330,9 @@ type Case = {
   z: Ch;
   ry: Ch;
   s: Ch;
-  /** Eased: fade, darkening when unfocused, backlight, stick tilt. `open` runs the launch
+  /** Eased: how far it is seen `straight`, fade, darkening when unfocused, backlight, stick tilt. `open` runs the launch
    *  sequence at a steady pace (0 closed, 1 disc standing in front). */
+  straight: Ch;
   op: Ch;
   dark: Ch;
   glowOp: Ch;
@@ -343,6 +418,7 @@ export class Stage {
   private last = 0;
   private resized = new ResizeObserver(() => this.wake());
   private ray = new THREE.Raycaster();
+  private shear = new THREE.Matrix4();
 
   constructor(
     private el: HTMLCanvasElement,
@@ -670,6 +746,7 @@ export class Stage {
     glow.scale.setScalar(1.04);
 
     const root = new THREE.Group();
+    root.matrixAutoUpdate = false; // set in animate
     const tilt = new THREE.Group();
     tilt.rotation.order = "YXZ";
     tilt.add(body.root, glow);
@@ -713,6 +790,7 @@ export class Stage {
       z: new Ch(0),
       ry: new Ch(0),
       s: new Ch(1),
+      straight: new Ch(0),
       op: new Ch(0),
       dark: new Ch(1),
       glowOp: new Ch(0),
@@ -803,7 +881,7 @@ export class Stage {
   /** Paints the waiting cases nearest the focus, a few per frame; true if more wait. */
   private paintSome(): boolean {
     const near = [...this.toPaint].sort((a, b) => distance(a.home) - distance(b.home));
-    for (const c of near.slice(0, PAINTS_PER_FRAME)) {
+    for (const c of near.slice(0, this.opts.paints ?? PAINTS_PER_FRAME)) {
       this.toPaint.delete(c);
       this.paint(c);
     }
@@ -820,7 +898,12 @@ export class Stage {
     g.filter = `blur(${5 * GLOW_PX}px) saturate(1.8) brightness(1.25)`;
     const pad = GLOW_PAD * GLOW_PX;
     g.drawImage(c.front, ART.x, ART.y, ART.w, ART.h, pad, pad, W * GLOW_PX, H * GLOW_PX);
-    for (const t of c.textures) t.needsUpdate = true;
+    // To the GPU now: left to the first frame that shows them, a row painted while out of
+    // sight would go up all at once.
+    for (const t of c.textures) {
+      t.needsUpdate = true;
+      this.renderer.initTexture(t);
+    }
     if (this.discKey === c.key) this.paintDisc(c);
     // Shown from now on (animate checks again).
     c.painted = true;
@@ -853,6 +936,7 @@ export class Stage {
     this.camera.projectionMatrix.makePerspective((-wv / 2) * k, (wv / 2) * k, 0.4 * hv * k, -0.6 * hv * k, near, 3000);
     this.camera.projectionMatrixInverse.copy(this.camera.projectionMatrix).invert();
     this.world.position.y = -(floor - 0.4 * h) / vh;
+    for (const c of this.cases.values()) c.pending = true; // the eye moved
     // Screen offset from the middle, back to the case's depth (the eye is 150 away).
     this.details = { ...DETAILS, x: (DETAILS_AT - 0.5) * wv * ((150 - DETAILS.z) / 150) };
     const c = this.opts.selected ? this.cases.get(this.opts.selected) : undefined;
@@ -915,6 +999,7 @@ export class Stage {
         // Leaving cases go quickly (about 0.15 s): slower, they hung half-seen behind the
         // details while the one case came forward.
         [c.op, c.op.to < c.op.v ? FADE_OUT : 10],
+        [c.straight, 10],
         [c.dark, 10],
         [c.glowOp, 10],
         [c.tx, 18],
@@ -927,6 +1012,13 @@ export class Stage {
     c.root.position.set(c.x.v, c.y.v, c.z.v);
     c.root.rotation.y = c.ry.v;
     c.root.scale.setScalar(c.s.v);
+    c.root.updateMatrix();
+    // Sheared with depth toward the eye's own axis, by as much as the perspective spreads it:
+    // off to a side it then looks just as it would in the middle.
+    const lean = c.straight.v / 150;
+    const up = c.y.v + (H / 2) * c.s.v + this.world.position.y;
+    c.root.matrix.premultiply(this.shear.set(1, 0, -c.x.v * lean, 0, 0, 1, -up * lean, 0, 0, 0, 1, 0, 0, 0, 0, 1));
+    c.root.matrixWorldNeedsUpdate = true;
     c.root.visible = c.op.v > 0.002 && c.painted;
     // Come forward as far as the back corners swing away, so a tilted case never cuts
     // into its neighbours.
@@ -1014,7 +1106,7 @@ export class Stage {
 }
 
 function channels(c: Case): Ch[] {
-  return [c.x, c.y, c.z, c.ry, c.s, c.op, c.dark, c.glowOp, c.tx, c.ty, c.open];
+  return [c.x, c.y, c.z, c.ry, c.s, c.straight, c.op, c.dark, c.glowOp, c.tx, c.ty, c.open];
 }
 
 function aim(c: Case, p: Place) {
@@ -1023,6 +1115,7 @@ function aim(c: Case, p: Place) {
   c.z.to = p.z;
   c.ry.to = p.ry;
   c.s.to = p.s;
+  c.straight.to = p.straight ? 1 : 0;
 }
 
 /** Smoothstep of v from a to b, clamped. */

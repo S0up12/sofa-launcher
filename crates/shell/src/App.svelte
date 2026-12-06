@@ -63,6 +63,7 @@
   import Gamepad2Icon from "@lucide/svelte/icons/gamepad-2";
   import ImageIcon from "@lucide/svelte/icons/image";
   import ImagesIcon from "@lucide/svelte/icons/images";
+  import PanelLeftIcon from "@lucide/svelte/icons/panel-left";
   import LayoutGridIcon from "@lucide/svelte/icons/layout-grid";
   import ListFilterIcon from "@lucide/svelte/icons/list-filter";
   import PlayIcon from "@lucide/svelte/icons/play";
@@ -74,11 +75,13 @@
   import ZoomInIcon from "@lucide/svelte/icons/zoom-in";
   import ZoomOutIcon from "@lucide/svelte/icons/zoom-out";
   import Carousel from "./Carousel.svelte";
+  import GameList, { type Entry } from "./GameList.svelte";
+  import { flatGrid } from "./stage";
   import SettingsMenu from "./Settings.svelte";
   import SetupPanel from "./Setup.svelte";
   import { navSound, play, type Sound } from "./sounds";
   import { glyph, KEY_ICON, keyLabel, tool, type Button, type Tool } from "./glyphs";
-  import { LAYOUT_LABEL, WALL_ROWS, layoutsOn, moveFocus, moveInLayout, pointerMoved, shiftedWall, type Layout, type Nav } from "./grid";
+  import { LAYOUT_LABEL, WALL_ROWS, layoutsOn, moveFocus, moveInLayout, pointerMoved, scrolledWall, shiftedWall, topFor, type Layout, type Nav } from "./grid";
   import {
     VIEWS,
     VIEW_LABEL,
@@ -209,12 +212,19 @@
   const WHEEL_STEP = 100;
   let wheeled = 0;
   function onWheel(event: WheelEvent) {
+    // The game list scrolls itself.
+    if ((event.target as Element).closest?.(".list")) {
+      awake();
+      showCursor();
+      return;
+    }
     event.preventDefault();
     const d = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
     wheeled += event.deltaMode === WheelEvent.DOM_DELTA_LINE ? d * 33 : d;
     if (Math.abs(wheeled) < WHEEL_STEP) return;
     const on = wheeled > 0;
     wheeled = 0;
+    if (desk && browsing()) return scrollDesk(on ? 1 : -1);
     const library = !overlay && !menu && !picker && !selected && !typing;
     // On the (still) wall the wheel shifts it a column, as left/right do.
     const nav: Nav = fitEdit
@@ -303,6 +313,7 @@
     coverflow: GalleryHorizontalIcon,
     shelf: GalleryHorizontalEndIcon,
     wall: LayoutGridIcon,
+    desktop: PanelLeftIcon,
   };
 
   /** Columns either side of the middle that are on screen. */
@@ -315,7 +326,7 @@
   });
 
   /** The mouse moves through the cases (nothing over them, no details open). */
-  const browsing = () => !(setup || entry || selected || playing || overlay || menu || picker || fitEdit || typing);
+  const browsing = () => !(setup || entry || selected || playing || overlay || menu || picker || fitEdit || (typing && !listSearch));
 
   /** Shift the still wall a column (`dir`), the focus with it so the same spot stays in front. */
   function shiftWall(dir: 1 | -1) {
@@ -324,6 +335,95 @@
     wallCol = to.col;
     focusIndex(to.focused);
   }
+
+  // --- Desktop: the game list beside the flat wall ------------------------------------
+  const desk = $derived(layout === "desktop");
+  let width = $state(innerWidth);
+  let height = $state(innerHeight);
+  // A minimised window can be 0 x 0: as 16:9 then.
+  const flat = $derived(flatGrid(width && height ? (100 * width) / height : 178));
+  /** First row of the flat wall in view. It follows the focus just far enough; the wheel and
+   *  a drag scroll it. The mouse may point at the part row below the whole ones as it is. */
+  let deskTop = $state(0);
+  $effect(() => {
+    void selected; // back from the details of a case on the part row: in full view
+    const seen = flat.rows + (pointedAt ? 1 : 0);
+    deskTop = topFor(focused, untrack(() => deskTop), tiles.length, flat.cols, flat.rows, seen);
+  });
+
+  function scrollDesk(dir: 1 | -1) {
+    showCursor();
+    if (awake()) return;
+    const to = scrolledWall(focused, deskTop, dir, tiles.length, flat.cols, flat.rows);
+    if (!to) return;
+    pointedAt = true;
+    zone = "games";
+    deskTop = to.top;
+    focusIndex(to.focused);
+    sound(navSound(dir > 0 ? "down" : "up"));
+  }
+
+  const entries = $derived.by((): Entry[] => {
+    if (!desk) return [];
+    const favs = view === "favorites" ? [] : tiles.filter((t) => t.favorite);
+    const group = (id: string, name: string, list: GameTile[]) =>
+      list.map((tile, i): Entry => ({ key: `${id}:${tile.id}`, tile, group: i ? undefined : name }));
+    return [
+      ...group("fav", "Favourites", favs),
+      ...group("all", view === "favorites" ? "Favourites" : showHidden ? "All and hidden games" : "All games", tiles),
+    ];
+  });
+  /** The D-pad's line in the list (zone "list"); elsewhere the focused game's is marked. */
+  let listKey = $state("search");
+  const listAt = $derived.by(() => {
+    const all = `all:${focusedTile?.id}`;
+    if (zone !== "list") return all;
+    // A line can go (no favourite any more, another filter).
+    return listKey === "search" || !focusedTile || entries.some((e) => e.key === listKey) ? listKey : all;
+  });
+  /** The keyboard types in the list's own search box; a pad gets the letter board. */
+  const listSearch = $derived(typing && keys && desk);
+
+  /** Up / down the list, the wall along with it. False: a button for the game itself. */
+  function listNav(nav: Nav): boolean {
+    const at = entries.findIndex((e) => e.key === listAt);
+    const go = (i: number) => {
+      const e = entries[i];
+      listKey = e?.key ?? "search";
+      if (e) focusedId = e.tile.id;
+    };
+    switch (nav) {
+      case "up":
+        if (at < 0) zone = "bar";
+        else go(at - 1);
+        return true;
+      case "down":
+        if (entries.length) go(Math.min(at + 1, entries.length - 1));
+        return true;
+      case "accept":
+        if (at < 0) openSearch();
+        else selected = entries[at].tile.id;
+        return true;
+      case "right":
+      case "back":
+        zone = "games";
+        return true;
+      case "left":
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  function pickEntry(e: Entry) {
+    if (listSearch) leaveSearch();
+    showCursor();
+    zone = "list";
+    listKey = e.key;
+    focusedId = selected = e.tile.id;
+    sound("accept");
+  }
+
   const time = $derived(
     now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: settings.ui.clock === "h12" }),
   );
@@ -519,6 +619,12 @@
     if (keep && query.trim()) return;
     query = "";
     focusedId = beforeSearch;
+  }
+
+  /** On to the results by mouse or arrow: the filter and the focus stay as they are. */
+  function leaveSearch() {
+    typing = false;
+    query = query.trim();
   }
 
   /** `text` with `key` typed: lower case, capped, no leading or double spaces. */
@@ -740,8 +846,8 @@
   const some = (...xs: (Tool | false | undefined)[]) => xs.filter((t): t is Tool => !!t);
 
   /** Where the D-pad is in the library: the games, the top bar (up from the games) or the
-   *  focused game's icons (down). */
-  let zone = $state<"games" | "bar" | "tools">("games");
+   *  focused game's icons (down); in Desktop also the game list (left). */
+  let zone = $state<"games" | "bar" | "tools" | "list">("games");
   let barAt = $state(0);
   let toolAt = $state(0);
   let detailAt = $state(0);
@@ -1065,7 +1171,7 @@
     return () => cancelAnimationFrame(raf);
   });
 
-  /** The picker's focus came from the mouse (see its strip). */
+  /** The picker's focus, or Desktop's, came from the mouse. */
   let pointedAt = false;
 
   /** What changed on screen: a press that changes nothing (L2 in Settings, Left at the
@@ -1158,23 +1264,42 @@
       if (!rowNav(detailTools, detailAt, nav, (i) => (detailAt = i))) detailsNav(nav);
       return;
     }
+    if (listSearch) {
+      if (nav === "back") closeSearch(false);
+      else if (nav === "down") {
+        leaveSearch();
+        zone = "list";
+        listKey = "search";
+        listNav("down");
+      }
+      return;
+    }
     if (typing) {
       boardNav(searchBoard, nav);
       return;
     }
-    if (zone !== "games") {
+    if (zone === "list" && !desk) zone = "games";
+    // Where up leaves the cases for the bar, and down for the game's icons.
+    const { cols } = flat;
+    const atTop = desk ? focused < cols : layout !== "wall" || focused % WALL_ROWS === 0;
+    const atBottom = desk
+      ? Math.floor(focused / cols) === Math.floor((tiles.length - 1) / cols)
+      : layout !== "wall" || focused % WALL_ROWS === WALL_ROWS - 1 || focused === tiles.length - 1;
+    if (zone === "list") {
+      if (listNav(nav)) return;
+    } else if (zone !== "games") {
       const bar = zone === "bar";
       if (rowNav(bar ? barTools : gameTools, bar ? barAt : toolAt, nav, (i) => (bar ? (barAt = i) : (toolAt = i)))) return;
       if (nav === "back" || nav === (bar ? "down" : "up")) zone = "games";
       if (nav === "back" || nav === "up" || nav === "down") return;
-    } else if (nav === "up" && (layout !== "wall" || focused % WALL_ROWS === 0)) {
+    } else if (desk && nav === "left" && focused % cols === 0) {
+      listKey = focusedTile ? `all:${focusedTile.id}` : "search";
+      zone = "list";
+      return;
+    } else if (nav === "up" && atTop) {
       zone = "bar";
       return;
-    } else if (
-      nav === "down" &&
-      gameTools.length > 0 &&
-      (layout !== "wall" || focused % WALL_ROWS === WALL_ROWS - 1 || focused === tiles.length - 1)
-    ) {
+    } else if (nav === "down" && gameTools.length > 0 && atBottom) {
       zone = "tools";
       return;
     }
@@ -1226,6 +1351,7 @@
         return;
       default:
         if (wallStill && (nav === "left" || nav === "right")) shiftWall(nav === "left" ? -1 : 1);
+        else if (layout === "desktop") focusIndex(moveFocus(focused, nav, tiles.length, flat.cols));
         else focusIndex(moveInLayout(focused, nav, tiles.length, layout));
     }
   }
@@ -1299,11 +1425,15 @@
   }
 
   /** A click on the focused case opens its details (there: plays it); on another case it
-   *  focuses that one. */
+   *  focuses that one (Desktop: opens it too, as the mouse is at home there). */
   function onTileClick(index: number) {
     zone = "games";
     const tile = tiles[index];
-    if (index !== focused) {
+    if (desk && !selected && !playing) {
+      if (!browsing()) return;
+      if (listSearch) leaveSearch();
+      focusedId = selected = tile?.id;
+    } else if (index !== focused) {
       if (!selected) focusIndex(index);
     } else if (selected === tile?.id) tryLaunch(tile);
     else selected = tile?.id;
@@ -1427,6 +1557,8 @@
 </script>
 
 <svelte:window
+  bind:innerWidth={width}
+  bind:innerHeight={height}
   onkeydown={onKeydown}
   onmousemove={onMouseMove}
   onclick={onClick}
@@ -1451,6 +1583,7 @@
     onmousemove={(e) => hover && pointerMoved(e) && hover()}
     onclick={() => {
       showCursor();
+      if (listSearch) leaveSearch();
       t.run();
     }}
   >
@@ -1512,6 +1645,7 @@
   class:still={!motion.fades}
   class:nocursor={cursorHidden}
   class:overlaid={!!overlay}
+  style:--list="{flat.list}vh"
 >
   <!-- Kept under the Guide menu (hidden), so a disc that is out stays out. -->
   {#if !(loaded && tiles.length === 0)}
@@ -1527,8 +1661,11 @@
     onbroken={(path) => (brokenArt = { ...brokenArt, [path]: true })}
     onpick={onTileClick}
     anchor={wallStill ? wallCol * WALL_ROWS : undefined}
+    {flat}
+    top={deskTop}
     onhover={(i) => {
       if (!browsing()) return;
+      pointedAt = desk;
       // A case at the far edge would turn the whole wall to it (a jump).
       if (wallStill && Math.abs(Math.floor(i / WALL_ROWS) - wallCol) > WALL_SEEN) return;
       zone = "games";
@@ -1536,6 +1673,7 @@
     }}
     ondrag={(dir) => {
       if (!browsing()) return;
+      if (desk) return scrollDesk(dir);
       keys = true;
       zone = "games";
       handleNav(dir > 0 ? "right" : "left");
@@ -1560,7 +1698,7 @@
       </div>
     {/snippet}
     {#snippet tools(_: GameTile)}
-      {#if !panel && !fitEdit && !typing}
+      {#if !panel && !fitEdit && (!typing || listSearch)}
         <div class={["row", { down: layout === "shelf" }]}>
           {#each gameTools as t, i (t.label)}{@render icon(t, zone === "tools" && i === clampi(toolAt, gameTools.length), () => {
               zone = "tools";
@@ -1595,7 +1733,7 @@
         {#if hiddenCount > 0}<span class="dim">· {hiddenCount} hidden</span>{/if}
       {/if}
     </span>
-    {#if !fitEdit && !selected && !panel && !typing}
+    {#if !fitEdit && !selected && !panel && (!typing || listSearch)}
       <nav class="row bar down">
         {#each barTools as t, i (t.label)}{@render icon(t, zone === "bar" && i === clampi(barAt, barTools.length), () => {
             zone = "bar";
@@ -1609,8 +1747,30 @@
     {#if settings.ui.clock !== "off"}<span class="clock">{time}</span>{/if}
   </header>
 
+  {#if desk}
+    <GameList
+      {entries}
+      at={listAt}
+      active={zone === "list"}
+      {query}
+      typing={listSearch}
+      {brokenArt}
+      gone={panel || !!selected || !!playing || !!fitEdit || !!entry}
+      follow={() => !pointedAt}
+      onbroken={(path) => (brokenArt = { ...brokenArt, [path]: true })}
+      onpick={pickEntry}
+      onsearch={() => {
+        showCursor();
+        if (!typing) openSearch();
+      }}
+      onclear={() => {
+        showCursor();
+        query = "";
+      }}
+    />
+  {/if}
   {#if loaded && tiles.length === 0}
-    <p class="empty">
+    <p class={["empty", { desk }]}>
       {#if scanning}
         <span class="busy"><span class="spinner"></span>Scanning…</span>
       {:else if query}
@@ -1624,7 +1784,7 @@
       {/if}
     </p>
   {/if}
-  {#if typing}
+  {#if typing && !listSearch}
     <div class="panel search">
       {@render letterBoard(searchBoard, query, `${tiles.length} ${tiles.length === 1 ? "game" : "games"}`)}
     </div>
@@ -1650,7 +1810,7 @@
     {#key notice.n}
       <!-- Drops in from above, sinks away below. -->
       <p
-        class={["notice", { wall: layout === "wall" }]}
+        class={["notice", { wall: layout === "wall" || desk }]}
         aria-live="polite"
         in:fly={{ y: "-1.5vh", duration: motion.fades ? 300 : 0 }}
         out:fly={{ y: "1.5vh", duration: motion.fades ? 300 : 0 }}
@@ -1661,7 +1821,7 @@
   {/if}
   <!-- The case editor shows all its buttons itself. -->
   {#if !keys && settings.ui.hints !== "hidden" && !typing && !fitEdit && !picker}
-    <p class={["legend", settings.ui.hints]}><span>{@render key("south")} Select</span><span>{@render key("east")} Back</span></p>
+    <p class={["legend", settings.ui.hints, { beside: desk && !selected && !playing }]}><span>{@render key("south")} Select</span><span>{@render key("east")} Back</span></p>
   {/if}
   {/if}
   {#if overlay}
@@ -2108,6 +2268,12 @@
     opacity: 0.7;
   }
 
+  /* Desktop has the game's icons (up to four) in that corner: left of them. */
+  .legend.beside:not(.top) {
+    right: calc(5vw + 4 * 5vh + 3 * 0.6vw + 3vh);
+    bottom: 4.5vh;
+  }
+
   .legend.top {
     bottom: auto;
     top: 11vh;
@@ -2226,6 +2392,11 @@
     font-size: 3vh;
     opacity: 0.7;
     text-align: center;
+  }
+
+  /* Beside the list. */
+  .empty.desk {
+    padding-left: var(--list);
   }
 
   main.overlaid {

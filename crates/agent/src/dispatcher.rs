@@ -29,8 +29,8 @@ use crate::tray::MenuState;
 use crate::tv::{self, TvControl};
 use crate::win::WindowHandle;
 use crate::{
-    about, autostart, cleanup, config, diagnostics, foreground, launch, library, overlay, padinfo,
-    power_actions, steamgriddb, update,
+    about, autostart, cleanup, config, diagnostics, foreground, icons, launch, library, overlay,
+    padinfo, power_actions, steamgriddb, update,
 };
 
 /// How often the input mode is re-evaluated from the foreground window.
@@ -99,6 +99,8 @@ pub enum Action {
     SetNativePads(Vec<(String, bool)>),
     /// Store looked-up store blurbs (from [`crate::about`]).
     SetAbout(Vec<(String, sofa_core::library::About)>),
+    /// Store fetched list icons (from [`crate::icons`]).
+    SetIcons(Vec<(String, Option<std::path::PathBuf>)>),
     /// Start a game, record it as played and hide the shell; a game not installed goes
     /// to its store's install dialog instead.
     Launch {
@@ -267,6 +269,7 @@ pub fn decide(event: &AgentEvent, s: Snapshot) -> Vec<Action> {
         AgentEvent::LibraryScanned(scanned) => vec![Action::ApplyScan(scanned.clone())],
         AgentEvent::PadsLookedUp(found) => vec![Action::SetNativePads(found.clone())],
         AgentEvent::AboutLookedUp(found) => vec![Action::SetAbout(found.clone())],
+        AgentEvent::IconsFetched(found) => vec![Action::SetIcons(found.clone())],
         AgentEvent::ArtFetched { game_id, files } => vec![Action::StoreArt {
             game_id: game_id.clone(),
             files: files.clone(),
@@ -305,6 +308,7 @@ pub fn decide(event: &AgentEvent, s: Snapshot) -> Vec<Action> {
         )],
         AgentEvent::Power(_)
         | AgentEvent::ArtFillDone
+        | AgentEvent::IconFillDone
         | AgentEvent::Shell(_)
         | AgentEvent::OskVisible(_)
         | AgentEvent::TvToken(_) => vec![],
@@ -706,6 +710,8 @@ pub struct Dispatcher {
     about_retried: bool,
     /// A SteamGridDB art fill is running (one at a time).
     art_fill: bool,
+    /// A list-icon fill is running (one at a time).
+    icon_fill: bool,
     /// The art picker's latest choices per kind, for one game (game, kind, choices): a
     /// `SetArt` may only pick these, so the shell never names a download URL. Per kind,
     /// because answers for the picker's kinds can arrive in any order.
@@ -794,6 +800,7 @@ impl Dispatcher {
             about_lookup: false,
             about_retried: false,
             art_fill: false,
+            icon_fill: false,
             art_offer: Vec::new(),
             art_wanted: HashMap::new(),
             launch_guard: LaunchGuard::default(),
@@ -992,11 +999,13 @@ impl Dispatcher {
             },
             AgentEvent::LibraryScanned(_) => self.scanning = false,
             AgentEvent::ArtFillDone => self.art_fill = false,
+            AgentEvent::IconFillDone => self.icon_fill = false,
             AgentEvent::Setup(_) => {}
             AgentEvent::PadsLookedUp(_)
             | AgentEvent::AboutLookedUp(_)
             | AgentEvent::StoresChanged
             | AgentEvent::ArtFetched { .. }
+            | AgentEvent::IconsFetched(_)
             | AgentEvent::ArtPicked { .. }
             | AgentEvent::DiagnosticsSaved(_)
             | AgentEvent::UpdateFound(_)
@@ -1036,6 +1045,19 @@ impl Dispatcher {
         {
             self.art_fill = true;
             steamgriddb::fill(
+                dir.to_path_buf(),
+                missing,
+                self.settings.ui.art_source,
+                self.events.clone(),
+            );
+        }
+        let missing = self.library.icon_lookups(self.settings.ui.show_uninstalled);
+        if let Some(dir) = self.library.data_dir()
+            && !self.icon_fill
+            && !missing.is_empty()
+        {
+            self.icon_fill = true;
+            icons::fill(
                 dir.to_path_buf(),
                 missing,
                 self.settings.ui.art_source,
@@ -1885,6 +1907,11 @@ impl Dispatcher {
                 self.about_lookup = false;
                 self.library.set_about(found);
                 self.library_changed();
+            }
+            Action::SetIcons(found) => {
+                if self.library.set_icons(found) {
+                    self.library_changed();
+                }
             }
             Action::Launch { game_id } => self.launch_game(&game_id),
             Action::Uninstall { game_id } => self.uninstall_game(&game_id),

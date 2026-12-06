@@ -378,6 +378,34 @@ impl LibraryStore {
             .collect()
     }
 
+    /// (id, title) of the visible games whose list icon was never looked up;
+    /// `uninstalled`: games not installed are shown at all.
+    pub fn icon_lookups(&self, uninstalled: bool) -> Vec<(String, String)> {
+        self.library
+            .games
+            .iter()
+            .filter(|g| !g.hidden && !g.art.icon_searched && (g.installed || uninstalled))
+            .map(|g| (g.id.clone(), g.title.clone()))
+            .collect()
+    }
+
+    /// Store fetched list icons (`None`: the game has none, never ask again) and save.
+    /// False when there was nothing to store.
+    pub fn set_icons(&mut self, found: Vec<(String, Option<PathBuf>)>) -> bool {
+        let mut changed = false;
+        for (id, file) in found {
+            if let Some(game) = self.library.get_mut(&id) {
+                game.art.icon = file;
+                game.art.icon_searched = true;
+                changed = true;
+            }
+        }
+        if changed {
+            self.save_library();
+        }
+        changed
+    }
+
     /// Store downloaded art files of a known game (none: SteamGridDB had nothing) and
     /// save. False for an unknown id.
     pub fn add_art(&mut self, id: &str, files: Vec<(ArtKind, PathBuf)>) -> bool {
@@ -699,7 +727,7 @@ fn library_message_capped(mut tiles: Vec<GameTile>, max: usize) -> ToShell {
     let mut lens: Vec<usize> = tiles.iter().map(item).collect();
     let mut total = encoded(&[]) + lens.iter().sum::<usize>() + lens.len().saturating_sub(1);
     let mut strip = |i: usize, tiles: &mut Vec<GameTile>, total: &mut usize| {
-        if tiles[i].grid.is_some() || tiles[i].hero.is_some() {
+        if tiles[i].grid.is_some() || tiles[i].hero.is_some() || tiles[i].icon.is_some() {
             tiles[i] = tiles[i].clone().without_art();
             let len = item(&tiles[i]);
             *total -= lens[i] - len;
@@ -1124,6 +1152,22 @@ mod tests {
         let reloaded = store_in(tmp.path());
         assert!(ids(&reloaded).is_empty());
         assert_eq!(reloaded.games()[1].art.grid, None);
+    }
+
+    #[test]
+    fn icons_are_looked_up_once_also_with_art_searched() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut store = store_in(tmp.path());
+        store.apply_scan(full_scan(vec![game(1, true, None), game(2, true, None)]));
+        store.add_art("steam:1", vec![]);
+        assert_eq!(store.icon_lookups(false).len(), 2);
+        let file = tmp.path().join("i.png");
+        assert!(store.set_icons(vec![("steam:1".into(), Some(file.clone()))]));
+        assert!(store.set_icons(vec![("steam:2".into(), None)]));
+        assert!(!store.set_icons(vec![("steam:9".into(), None)]), "unknown");
+        let reloaded = store_in(tmp.path());
+        assert!(reloaded.icon_lookups(true).is_empty());
+        assert_eq!(reloaded.games()[0].art.icon, Some(file));
     }
 
     #[test]

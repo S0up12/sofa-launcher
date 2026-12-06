@@ -55,9 +55,17 @@ export function pointerMoved(e: MouseEvent): boolean {
 }
 
 /** Carousel layouts, cycled with L3 (`layout`). */
-export const LAYOUTS = ["coverflow", "shelf", "wall"] as const;
+export const STAGE_LAYOUTS = ["coverflow", "shelf", "wall"] as const;
+export type StageLayout = (typeof STAGE_LAYOUTS)[number];
+/** Desktop: a game list beside a flat wall that scrolls up and down (`flatGrid` in stage.ts). */
+export const LAYOUTS = [...STAGE_LAYOUTS, "desktop"] as const;
 export type Layout = (typeof LAYOUTS)[number];
-export const LAYOUT_LABEL: Record<Layout, string> = { coverflow: "Coverflow", shelf: "Shelf", wall: "Wall" };
+export const LAYOUT_LABEL: Record<Layout, string> = {
+  coverflow: "Coverflow",
+  shelf: "Shelf",
+  wall: "Wall",
+  desktop: "Desktop",
+};
 
 /** The layouts to switch between. The start layout is always one, so there is never none. */
 export function layoutsOn(ui: { default_layout: Layout; hidden_layouts: Layout[] }): Layout[] {
@@ -83,6 +91,37 @@ export function shiftedWall(
   return { col: next, focused: Math.max(0, Math.min(count - 1, focused + dir * WALL_ROWS)) };
 }
 
+/** The flat wall's first row in view, of `count` cases with `rows` whole rows on screen. */
+export function lastTop(count: number, cols: number, rows: number): number {
+  return Math.max(0, Math.ceil(count / cols) - rows);
+}
+
+/**
+ * The flat wall (first row in view `top`) scrolled a row: the focus goes along, so the same
+ * spot stays in front. `undefined` at the end.
+ */
+export function scrolledWall(
+  focused: number,
+  top: number,
+  dir: 1 | -1,
+  count: number,
+  cols: number,
+  rows: number,
+): { top: number; focused: number } | undefined {
+  const next = Math.max(0, Math.min(lastTop(count, cols, rows), top + dir));
+  if (next === top) return undefined;
+  return { top: next, focused: Math.max(0, Math.min(count - 1, focused + (next - top) * cols)) };
+}
+
+/**
+ * `top` moved just enough to have the focused row among the `rows` from it, and no further
+ * than the end.
+ */
+export function topFor(focused: number, top: number, count: number, cols: number, rows: number, seen = rows): number {
+  const row = Math.floor(focused / cols);
+  return Math.max(0, Math.min(lastTop(count, cols, rows), row, Math.max(top, row - seen + 1)));
+}
+
 /**
  * A mouse or finger drag over the cases, in whole steps. `started` from the first real
  * movement on: its release is then no click, however short the drag.
@@ -95,7 +134,7 @@ export class Drag {
     /** Pixels per step. */
     private readonly step: number,
   ) {}
-  /** Steps since the last call: + to the next cases (dragged left), - back. */
+  /** Steps since the last call: + to the next cases (dragged left, or up), - back. */
   to(x: number): number {
     if (Math.abs(x - this.from) >= Drag.SLOP) this.started = true;
     const n = Math.trunc((this.from - x) / this.step);
@@ -110,7 +149,7 @@ const TRANSPOSE: Partial<Record<Nav, Nav>> = { up: "left", down: "right", left: 
  * New focus index in a carousel `layout`: coverflow and shelf are one row (Left/Right);
  * the wall is columns of WALL_ROWS, i.e. a transposed grid.
  */
-export function moveInLayout(index: number, nav: Nav, count: number, layout: Layout): number {
+export function moveInLayout(index: number, nav: Nav, count: number, layout: StageLayout): number {
   if (layout === "wall") return moveFocus(index, TRANSPOSE[nav] ?? nav, count, WALL_ROWS);
   return moveFocus(index, nav, count, count);
 }

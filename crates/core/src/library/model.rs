@@ -73,6 +73,9 @@ pub struct Art {
     pub logo: Option<PathBuf>,
     /// Square icon.
     pub icon: Option<PathBuf>,
+    /// The icon was looked up (apart from `searched`: libraries from before icons have that
+    /// set).
+    pub icon_searched: bool,
     /// SteamGridDB was asked (or the user picked art): never fill in automatically again,
     /// so "use the generated cover" sticks.
     pub searched: bool,

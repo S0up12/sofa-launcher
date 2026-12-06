@@ -279,6 +279,28 @@ fn steam_offer(data_dir: &Path, game_id: &str, title: &str, kind: ArtKind) -> Op
     Some(choice)
 }
 
+/// Where Steam serves an app's icon; `hash` and `ext` as `appinfo.vdf` has them (`icon` is
+/// a jpg, `clienticon` an ico).
+pub fn steam_icon_url(appid: u32, hash: &str, ext: &str) -> String {
+    format!("https://{STEAM_CDN}/community_assets/images/apps/{appid}/{hash}.{ext}")
+}
+
+/// SteamGridDB's best square icon for a game; empty when it has none.
+pub fn icon_urls(key: &str, id: &str, title: &str) -> Result<Vec<String>> {
+    let Some((game, _)) = game_id(key, id, title, None)? else {
+        return Ok(vec![]);
+    };
+    let json = api(
+        key,
+        &format!("/api/v2/icons/game/{game}?types=static&nsfw=false&humor=false"),
+    )?;
+    Ok(parse_list(&json)
+        .into_iter()
+        .take(1)
+        .flat_map(|c| [c.url, c.thumb])
+        .collect())
+}
+
 /// SteamGridDB's game id and name: by Steam app id for Steam games (falling back to the
 /// title), otherwise the best title search hit; with `search`, the best hit for that name.
 /// `None`: SteamGridDB does not know the game.
@@ -459,7 +481,7 @@ fn kind_name(kind: ArtKind) -> &'static str {
 
 /// `id` as a file name: alphanumerics kept, anything else `_` + hex (`steam:620` ->
 /// `steam_3a620`), so distinct ids never collide.
-fn safe_name(id: &str) -> String {
+pub fn safe_name(id: &str) -> String {
     id.bytes()
         .map(|b| {
             if b.is_ascii_alphanumeric() {
@@ -491,9 +513,9 @@ fn api(key: &str, path: &str) -> Result<serde_json::Value> {
 }
 
 /// GET an image from SteamGridDB's CDN or the Steam store's. URLs come from the API or
-/// [`steam_choice`]; anything that is not plain `https://<host>.steamgriddb.com/<path>` or
+/// [`steam_choice`] and [`steam_icon_url`]; anything that is not plain `https://<host>.steamgriddb.com/<path>` or
 /// on [`STEAM_CDN`] is refused.
-fn download(url: &str) -> Result<Vec<u8>> {
+pub fn download(url: &str) -> Result<Vec<u8>> {
     let Some((host, path)) = cdn_url(url) else {
         bail!("not an art image URL");
     };
