@@ -61,6 +61,43 @@ export const LAYOUT_LABEL: Record<Layout, string> = { coverflow: "Coverflow", sh
 /** The wall fills columns top to bottom, this many cases high. */
 export const WALL_ROWS = 3;
 
+/**
+ * The still wall (middle column `col`) moved a column: the focus goes along, so the same
+ * spot stays in front. `undefined` at the end.
+ */
+export function shiftedWall(
+  focused: number,
+  col: number,
+  dir: 1 | -1,
+  count: number,
+): { col: number; focused: number } | undefined {
+  // Clamped, not just checked: `col` can be past the end once the library shrank.
+  const next = Math.max(0, Math.min(Math.floor((count - 1) / WALL_ROWS), col + dir));
+  if (next === col) return undefined;
+  return { col: next, focused: Math.max(0, Math.min(count - 1, focused + dir * WALL_ROWS)) };
+}
+
+/**
+ * A mouse or finger drag over the cases, in whole steps. `started` from the first real
+ * movement on: its release is then no click, however short the drag.
+ */
+export class Drag {
+  static readonly SLOP = 8;
+  started = false;
+  constructor(
+    private from: number,
+    /** Pixels per step. */
+    private readonly step: number,
+  ) {}
+  /** Steps since the last call: + to the next cases (dragged left), - back. */
+  to(x: number): number {
+    if (Math.abs(x - this.from) >= Drag.SLOP) this.started = true;
+    const n = Math.trunc((this.from - x) / this.step);
+    this.from -= n * this.step;
+    return n;
+  }
+}
+
 const TRANSPOSE: Partial<Record<Nav, Nav>> = { up: "left", down: "right", left: "up", right: "down" };
 
 /**

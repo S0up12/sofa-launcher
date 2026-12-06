@@ -51,6 +51,8 @@ export type Settings = {
     glyphs: PadStyle | null;
     /** Percent. */
     logo_size: number;
+    /** Blur of the art behind the cases, percent (0: sharp). */
+    background_blur: number;
     backlight: boolean;
     reflections: boolean;
     /** The white band with the wordmark over the covers. */
@@ -115,6 +117,7 @@ export const DEFAULT_SETTINGS: Settings = {
     game_count: true,
     glyphs: null,
     logo_size: 100,
+    background_blur: 0,
     backlight: true,
     reflections: true,
     case_header: true,

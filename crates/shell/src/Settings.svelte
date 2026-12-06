@@ -177,7 +177,7 @@
 
   /** What a preset keeps: the look (Screen, Cases, Motion & sound), with each layout's own. */
   const PRESET_KEYS = [
-    "default_view", "default_layout", "hints", "glyphs", "shortcut_badges", "sounds", "volume", "idle_dim", "clock", "wordmark", "game_count", "logo_size",
+    "default_view", "default_layout", "hints", "glyphs", "shortcut_badges", "sounds", "volume", "idle_dim", "clock", "wordmark", "game_count", "logo_size", "background_blur",
     "backlight", "reflections", "case_header", "case_color", "case_motion", "disc_animation", "glint", "fades",
     "trailers", "detail_screenshots", "layouts",
   ] as const;
@@ -340,6 +340,15 @@
           note: "The logo top left",
         },
         { label: "Game count", path: "/ui/game_count", choices: ON_OFF },
+        {
+          label: "Background blur",
+          path: "/ui/background_blur",
+          min: 0,
+          max: 100,
+          step: 10,
+          show: (v) => (v ? `${v}%` : "Off"),
+          note: "Softens the game's art behind the cases",
+        },
         {
           label: "Dim when idle",
           path: "/ui/idle_dim",

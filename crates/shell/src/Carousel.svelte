@@ -5,7 +5,7 @@
   import { onMount, type Snippet } from "svelte";
   import { fade, fly } from "svelte/transition";
   import { artUrl, type Motion } from "./agent";
-  import type { Layout } from "./grid";
+  import { Drag, type Layout } from "./grid";
   import {
     CASE_COLOR,
     caseHex,
@@ -31,6 +31,10 @@
     anchor?: number;
     /** The mouse came over another case (Wall only: the rows would slide under it). */
     onhover?: (index: number) => void;
+    /** The cases were dragged a step: 1 to the next, -1 back. */
+    ondrag?: (dir: 1 | -1) => void;
+    /** Background blur, percent. */
+    blur: number;
     /** Display settings from the menu. */
     backlight: boolean;
     reflections: boolean;
@@ -72,7 +76,9 @@
     onbroken,
     onpick,
     onhover,
+    ondrag,
     anchor,
+    blur,
     backlight,
     reflections,
     shots,
@@ -178,7 +184,26 @@
     hoverFrame = requestAnimationFrame(() => hover(x, y, over));
   }
 
+  // Click and drag moves through the cases. The flag outlives the release: the click that
+  // follows it must not open or start a game.
+  let drag: Drag | undefined;
+  let dragged = false;
+  function down(e: PointerEvent) {
+    if (e.button !== 0) return;
+    // About a case's width on the wall, less in the rows, where the cases overlap.
+    drag = new Drag(e.clientX, innerHeight * (layout === "wall" ? 0.13 : 0.07));
+    dragged = false;
+    canvas.setPointerCapture(e.pointerId);
+  }
+  function move(e: PointerEvent) {
+    if (!drag) return;
+    const n = drag.to(e.clientX);
+    if (drag.started) dragged = true;
+    for (let i = 0; i < Math.abs(n); i++) ondrag?.(n > 0 ? 1 : -1);
+  }
+
   function hover(x: number, y: number, over: boolean) {
+    if (drag) return; // the case under the cursor changes with every step
     const key = over ? stage?.pick(x, y) : undefined;
     if (key && layout === "wall" && key !== tile?.id) {
       const i = tiles.findIndex((t) => t.id === key);
@@ -194,6 +219,7 @@
   }
 
   function pick(e: MouseEvent) {
+    if (dragged) return;
     const key = stage?.pick(e.clientX, e.clientY);
     const i = key === undefined ? -1 : tiles.findIndex((t) => t.id === key);
     if (i >= 0) onpick(i);
@@ -205,22 +231,24 @@
 
   // The background shows once decoded off the main thread (a 3840 px hero takes ~120 ms,
   // which held up the frame); the previous one stays until then, and one scrolled past
-  // within HERO_WAIT is never loaded.
-  const HERO_WAIT = 120;
-  let shownHero = $state<string>();
+  // within HERO_WAIT is never loaded. The decoded element itself goes in, over the
+  // previous ones, and fades in; they go once it covers them, so nothing shows through.
+  const HERO_WAIT = 180;
+  let heroes: HTMLDivElement;
   $effect(() => {
     const url = hero;
-    if (!url) {
-      shownHero = undefined;
-      return;
-    }
     let live = true;
     const timer = setTimeout(() => {
+      if (!url) return showHero();
+      const top = heroes.lastElementChild as HTMLImageElement | null;
+      if (top?.dataset.url === url && top.style.opacity === "1") return;
       const img = new Image();
+      img.alt = "";
+      img.dataset.url = url;
       img.src = url;
       img.decode().then(
-        () => live && (shownHero = url),
-        () => live && (shownHero = undefined),
+        () => live && showHero(img),
+        () => live && showHero(),
       );
     }, HERO_WAIT);
     return () => {
@@ -228,6 +256,28 @@
       clearTimeout(timer);
     };
   });
+  /** Fade to `img`; without one, to the bare stage. */
+  function showHero(img?: HTMLImageElement) {
+    if (!motion.fades) {
+      if (img) img.style.opacity = "1";
+      heroes.replaceChildren(...(img ? [img] : []));
+      return;
+    }
+    if (!img) {
+      for (const old of heroes.children) (old as HTMLElement).style.opacity = "0";
+      return;
+    }
+    img.style.opacity = "0";
+    heroes.append(img);
+    img.getBoundingClientRect(); // a start value for the transition
+    img.style.opacity = "1";
+  }
+  function heroFaded(e: TransitionEvent) {
+    const img = e.target as HTMLElement;
+    if (img.parentElement !== heroes) return;
+    if (img.style.opacity === "0") img.remove();
+    else while (img.previousSibling) img.previousSibling.remove();
+  }
   /** The details panel is up (it goes once Play is pressed). */
   const details = $derived(!!tile && tile.id === selected && !playing && !discOut);
 
@@ -301,18 +351,9 @@
   ]}
   style:--logo-scale={logoSize / 100}
 >
-  {#key shownHero}
-    {#if shownHero && !trailerOn}
-      <img
-        class="hero"
-        src={shownHero}
-        alt=""
-        decoding="async"
-        transition:fade={{ duration: motion.fades ? 400 : 0 }}
-        onerror={(e) => ((e.currentTarget as HTMLImageElement).hidden = true)}
-      />
-    {/if}
-  {/key}
+  <div class={["hero", { off: trailerOn, cut: !motion.fades }]} style:--blur="{blur * 0.04}vh">
+    <div bind:this={heroes} ontransitionend={heroFaded}></div>
+  </div>
 
   {#if details && tile?.about?.trailer && motion.trailers}
     <video
@@ -330,7 +371,13 @@
   <div class="floor" bind:this={floor}></div>
   <!-- Mouse picking only; the pad drives focus through the agent. -->
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <canvas bind:this={canvas} onclick={pick}></canvas>
+  <canvas
+    bind:this={canvas}
+    onclick={pick}
+    onpointerdown={down}
+    onpointermove={move}
+    onlostpointercapture={() => (drag = undefined)}
+  ></canvas>
 
   {#snippet name(t: GameTile)}
     <h2>
@@ -422,14 +469,40 @@
     visibility: hidden;
   }
 
+  /* Dimmed and masked as a whole, so the images in it can fade over each other at full
+     strength (two dimmed ones would dip halfway). */
   .hero {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    opacity: 0.28;
+    mask-image: linear-gradient(#000 25%, transparent 78%);
+    transition: opacity 0.5s ease;
+  }
+
+  .hero.off {
+    opacity: 0;
+  }
+
+  /* Past the edges by the blur's reach: there it fades to nothing. */
+  .hero > div {
+    position: absolute;
+    inset: calc(var(--blur) * -3);
+    filter: blur(var(--blur));
+  }
+
+  .hero :global(img) {
     position: absolute;
     inset: 0;
     width: 100%;
     height: 100%;
     object-fit: cover;
-    opacity: 0.28;
-    mask-image: linear-gradient(#000 25%, transparent 78%);
+    transition: opacity 0.6s ease-in-out;
+  }
+
+  .hero.cut,
+  .hero.cut :global(img) {
+    transition: none;
   }
 
   .trailer {
@@ -460,9 +533,16 @@
     inset: 0;
     width: 100%;
     height: 100%;
+    touch-action: none;
+  }
+
+  /* The title lets the mouse through to the cases (a drag can start on it), its buttons do not. */
+  .info :global(button) {
+    pointer-events: auto;
   }
 
   .info {
+    pointer-events: none;
     position: absolute;
     left: 5vw;
     right: 5vw;

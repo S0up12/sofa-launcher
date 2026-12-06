@@ -102,6 +102,7 @@ impl Settings {
         i.scroll_speed = i.scroll_speed.clamp(1.0, 60.0);
         s.ui.logo_size = s.ui.logo_size.clamp(50, 150);
         s.ui.volume = s.ui.volume.min(100);
+        s.ui.background_blur = s.ui.background_blur.min(100);
         s.ui.idle_dim = s.ui.idle_dim.min(60);
         let looks = &mut s.ui.layouts;
         for look in [&mut looks.coverflow, &mut looks.shelf, &mut looks.wall] {
@@ -260,6 +261,8 @@ pub struct UiSettings {
     pub glyphs: Option<PadStyle>,
     /// Game logo size in percent of the layout's own.
     pub logo_size: u8,
+    /// Blur of the game art behind the cases, 0 (sharp) to 100.
+    pub background_blur: u8,
     /// Cover-coloured light behind the focused game.
     pub backlight: bool,
     /// Floor reflections under the cases.
@@ -350,6 +353,7 @@ impl Default for UiSettings {
             game_count: true,
             glyphs: None,
             logo_size: 100,
+            background_blur: 0,
             backlight: true,
             reflections: true,
             case_header: true,
@@ -735,6 +739,11 @@ mod tests {
         assert_eq!(s.input.deadzone, 0.3);
         assert_eq!(s.input.mouse_stick, Stick::Right);
         assert!(s.startup.run_at_logon);
+        // A file from before a setting existed.
+        let s: Settings = serde_json::from_str(r#"{"ui":{"logo_size":120}}"#).unwrap();
+        assert_eq!((s.ui.logo_size, s.ui.background_blur), (120, 0));
+        let s = s.with_change("/ui/background_blur", 200.into()).unwrap();
+        assert_eq!(s.ui.background_blur, 100, "clamped");
     }
 
     #[test]

@@ -78,7 +78,7 @@
   import SetupPanel from "./Setup.svelte";
   import { navSound, play, type Sound } from "./sounds";
   import { glyph, KEY_ICON, keyLabel, tool, type Button, type Tool } from "./glyphs";
-  import { LAYOUTS, LAYOUT_LABEL, WALL_ROWS, moveFocus, moveInLayout, pointerMoved, type Layout, type Nav } from "./grid";
+  import { LAYOUTS, LAYOUT_LABEL, WALL_ROWS, moveFocus, moveInLayout, pointerMoved, shiftedWall, type Layout, type Nav } from "./grid";
   import {
     VIEWS,
     VIEW_LABEL,
@@ -149,21 +149,7 @@
     if (first) return;
     awake();
     showCursor();
-    // The still wall scrolls while the cursor rests at its left or right edge (under the header).
-    const x = event.clientX / innerWidth;
-    wallEdge = event.clientY > innerHeight * 0.12 ? (x < WALL_EDGE ? -1 : x > 1 - WALL_EDGE ? 1 : 0) : 0;
   }
-
-  /** The edge strips that scroll the wall, as a fraction of the width, and one column's time. */
-  const WALL_EDGE = 0.06;
-  const WALL_EDGE_MS = 280;
-  let wallEdge = $state<-1 | 0 | 1>(0);
-  $effect(() => {
-    const dir = wallEdge;
-    if (!dir || !wallStill || cursorHidden || selected || playing || overlay || menu || picker || fitEdit || typing) return;
-    const timer = setInterval(() => shiftWall(dir), WALL_EDGE_MS);
-    return () => clearInterval(timer);
-  });
 
   /** The mouse is in use: cursor shown (until it rests), hints as keys. */
   function showCursor() {
@@ -328,13 +314,15 @@
     if (!wallStill || Math.abs(col - wallCol) > WALL_SEEN) wallCol = col;
   });
 
+  /** The mouse moves through the cases (nothing over them, no details open). */
+  const browsing = () => !(setup || entry || selected || playing || overlay || menu || picker || fitEdit || typing);
+
   /** Shift the still wall a column (`dir`), the focus with it so the same spot stays in front. */
   function shiftWall(dir: 1 | -1) {
-    const last = Math.floor((tiles.length - 1) / WALL_ROWS);
-    const col = Math.max(0, Math.min(last, wallCol + dir));
-    if (col === wallCol) return;
-    wallCol = col;
-    focusIndex(Math.max(0, Math.min(tiles.length - 1, focused + dir * WALL_ROWS)));
+    const to = shiftedWall(focused, wallCol, dir, tiles.length);
+    if (!to) return;
+    wallCol = to.col;
+    focusIndex(to.focused);
   }
   const time = $derived(
     now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: settings.ui.clock === "h12" }),
@@ -1438,7 +1426,6 @@
 <svelte:window
   onkeydown={onKeydown}
   onmousemove={onMouseMove}
-  onblur={() => (wallEdge = 0)}
   onclick={onClick}
   oncontextmenu={onContextMenu}
   onmouseup={onMouseUp}
@@ -1538,12 +1525,20 @@
     onpick={onTileClick}
     anchor={wallStill ? wallCol * WALL_ROWS : undefined}
     onhover={(i) => {
-      if (selected || playing || overlay || menu || picker || fitEdit || typing) return;
-      // A case at the far edge would turn the whole wall to it (a jump); the edge strips scroll it.
+      if (!browsing()) return;
+      // A case at the far edge would turn the whole wall to it (a jump).
       if (wallStill && Math.abs(Math.floor(i / WALL_ROWS) - wallCol) > WALL_SEEN) return;
       zone = "games";
       focusIndex(i);
     }}
+    ondrag={(dir) => {
+      if (!browsing()) return;
+      keys = true;
+      zone = "games";
+      handleNav(dir > 0 ? "right" : "left");
+      showCursor();
+    }}
+    blur={settings.ui.background_blur}
     backlight={ui.backlight}
     reflections={ui.reflections}
     shots={settings.ui.detail_screenshots}
