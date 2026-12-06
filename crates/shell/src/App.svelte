@@ -21,7 +21,10 @@
     onOverlay,
     onNav,
     onPad,
+    onLaunchers,
     onScanning,
+    LAUNCHER_LABEL,
+    type Launcher,
     onSettings,
     onTilt,
     rescan,
@@ -70,6 +73,7 @@
   import RotateCcwIcon from "@lucide/svelte/icons/rotate-ccw";
   import SearchIcon from "@lucide/svelte/icons/search";
   import SettingsIcon from "@lucide/svelte/icons/settings";
+  import StoreIcon from "@lucide/svelte/icons/store";
   import StarIcon from "@lucide/svelte/icons/star";
   import XIcon from "@lucide/svelte/icons/x";
   import ZoomInIcon from "@lucide/svelte/icons/zoom-in";
@@ -117,6 +121,8 @@
   let loaded = $state(false);
   /** Set only from the agent's scanning messages. */
   let scanning = $state(false);
+  /** Store clients on this PC, behind one icon in the top bar. */
+  let launchers = $state<Launcher[]>([]);
   let padStyle = $state<PadStyle>("xbox");
   let vigemMissing = $state(false);
   let padConnected = $state(false);
@@ -225,7 +231,7 @@
     const on = wheeled > 0;
     wheeled = 0;
     if (desk && browsing()) return scrollDesk(on ? 1 : -1);
-    const library = !overlay && !menu && !picker && !selected && !typing;
+    const library = !overlay && !menu && !stores && !picker && !selected && !typing;
     // On the (still) wall the wheel shifts it a column, as left/right do.
     const nav: Nav = fitEdit
       ? on ? "left_shoulder" : "right_shoulder"
@@ -326,7 +332,7 @@
   });
 
   /** The mouse moves through the cases (nothing over them, no details open). */
-  const browsing = () => !(setup || entry || selected || playing || overlay || menu || picker || fitEdit || (typing && !listSearch));
+  const browsing = () => !(setup || entry || selected || playing || overlay || menu || stores || picker || fitEdit || (typing && !listSearch));
 
   /** Shift the still wall a column (`dir`), the focus with it so the same spot stays in front. */
   function shiftWall(dir: 1 | -1) {
@@ -573,10 +579,10 @@
   let notice = $state<{ text: string; n: number }>();
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
   const NOTICE_MS = 1600;
-  function notify(text: string) {
+  function notify(text: string, ms = NOTICE_MS) {
     notice = { text, n: (notice?.n ?? 0) + 1 };
     clearTimeout(noticeTimer);
-    noticeTimer = setTimeout(() => (notice = undefined), NOTICE_MS);
+    noticeTimer = setTimeout(() => (notice = undefined), ms);
   }
 
   function nextView() {
@@ -737,6 +743,25 @@
     else if (nav === "back") void resume();
   }
 
+  // --- Launchers: the store clients, to update, install or remove games there ---
+  let stores = $state<{ at: number }>();
+  const storeItems = $derived(launchers.map((l) => ({ label: LAUNCHER_LABEL[l], run: () => openLauncher(l) })));
+
+  function openLauncher(l: Launcher) {
+    stores = undefined;
+    // Longer than other notices: a client that is not running yet takes a while.
+    notify(`Opening ${LAUNCHER_LABEL[l]}…`, 6000);
+    void toAgent({ type: "open_launcher", launcher: l });
+  }
+
+  function storesNav(s: { at: number }, nav: Nav) {
+    const count = storeItems.length;
+    if (nav === "back" || !count) stores = undefined;
+    else if (nav === "up") s.at = (s.at + count - 1) % count;
+    else if (nav === "down") s.at = (s.at + 1) % count;
+    else if (nav === "accept") storeItems[clampi(s.at, count)].run();
+  }
+
   // --- Case editor (R3): a game's cover, background and logo (Steam store and SteamGridDB
   // choices) and its case colour ---
   type PickerKind = ArtKind | "case";
@@ -819,7 +844,7 @@
   }
 
   /** A panel is over the library: its buttons, not the library's, are the ones to press. */
-  const panel = $derived(menu || !!picker || !!shots || setup);
+  const panel = $derived(menu || !!stores || !!picker || !!shots || setup);
   /** Thumbnails that failed to load are left out. */
   let brokenThumbs = $state<Record<string, true>>({});
   const pickerChoices = $derived(picker?.art?.choices.filter((c) => artUrl(c.thumb) && !brokenThumbs[c.thumb]) ?? []);
@@ -863,6 +888,13 @@
       tool("rb", showHidden ? "Back to games" : "Hidden games", showHidden ? ArrowLeftIcon : EyeOffIcon, () =>
         libraryAction("right_shoulder"),
       ),
+      launchers.length > 0 &&
+        !playing &&
+        !midGame &&
+        tool(undefined, launchers.length === 1 ? `Open ${LAUNCHER_LABEL[launchers[0]]}` : "Launchers", StoreIcon, () => {
+          if (launchers.length === 1) openLauncher(launchers[0]);
+          else stores = { at: 0 };
+        }),
       { ...tool("north", "Settings", SettingsIcon, () => libraryAction("settings")), notice: !!update?.available },
       tool("east", query ? "Clear search" : keys ? "Close · Ctrl+Alt+Home opens sofa again" : "Close", XIcon, () =>
         libraryAction("back"),
@@ -1227,6 +1259,10 @@
       setupPanel?.nav(nav);
       return;
     }
+    if (stores) {
+      storesNav(stores, nav);
+      return;
+    }
     if (menu) {
       menuPanel?.nav(nav);
       return;
@@ -1531,6 +1567,7 @@
   );
 
   $effect(() => onScanning((active) => (scanning = active)));
+  $effect(() => onLaunchers((found) => (launchers = found)));
   $effect(() =>
     onPad((s, missing, connected) => {
       padStyle = s;
@@ -1612,6 +1649,23 @@
   {/if}
 {/snippet}
 
+<!-- A menu's rows (Guide menu, Launchers). -->
+{#snippet menuRows(items: OverlayItem[], at: number, focus: (i: number) => void)}
+  {#each items as item, i (item.label)}
+    {#if item.group}<p class="menu-group">{item.group}</p>{/if}
+    <button
+      class={["menu-row", { focused: i === at }]}
+      tabindex="-1"
+      onmousemove={(e) => pointerMoved(e) && focus(i)}
+      onclick={() => {
+        focus(i);
+        item.run();
+      }}
+      ><span>{item.label}</span>{#if item.value}<span class="guide-value">{item.value}</span>{/if}</button
+    >
+  {/each}
+{/snippet}
+
 <!-- The pad's letter board: `text` typed so far, `note` beside it. -->
 {#snippet letterBoard(board: Board, text: string, note: string)}
   <p class="field">
@@ -1690,7 +1744,7 @@
     {playing}
     {restored}
     asleep={gameUp || dimmed}
-    hidden={!!overlay || menu || !!shots}
+    hidden={!!overlay || menu || !!stores || !!shots}
   >
     {#snippet actions(_: GameTile)}
       <div class="row down">
@@ -1833,22 +1887,24 @@
       </nav>
       <section class="menu-page">
         <div class="guide-rows">
-          {#each overlayItems as item, i (item.label)}
-            {#if item.group}<p class="menu-group">{item.group}</p>{/if}
-            <button
-              class={["menu-row", { focused: i === overlayFocus }]}
-              tabindex="-1"
-              onmousemove={(e) => pointerMoved(e) && (overlayFocus = i)}
-              onclick={() => {
-                overlayFocus = i;
-                item.run();
-              }}
-              ><span>{item.label}</span>{#if item.value}<span class="guide-value">{item.value}</span>{/if}</button
-            >
-          {/each}
+          {@render menuRows(overlayItems, overlayFocus, (i) => (overlayFocus = i))}
         </div>
         <p class="hints menu-hints">{@render icon(tool("east", "Resume", PlayIcon, () => handleNav("back")))}</p>
       </section>
+    </div>
+  {:else if stores}
+    <div class="overlay">
+      <div class="menu">
+        <nav class="menu-rail">
+          <h2 class="menu-title">Launchers</h2>
+        </nav>
+        <section class="menu-page">
+          <div class="guide-rows">
+            {@render menuRows(storeItems, clampi(stores.at, storeItems.length), (i) => (stores = { at: i }))}
+          </div>
+          <p class="hints menu-hints">{@render icon(tool("east", "Back", ArrowLeftIcon, () => handleNav("back")))}</p>
+        </section>
+      </div>
     </div>
   {:else if menu}
     <div class="overlay">

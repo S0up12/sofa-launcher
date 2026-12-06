@@ -11,7 +11,9 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 pub use sofa_core::ipc::PowerAction;
-use sofa_core::ipc::{ArtChoice, ArtKind, Nav, PowerMode, SHOWCASE_PREFIX, ToAgent, ToShell};
+use sofa_core::ipc::{
+    ArtChoice, ArtKind, Launcher, Nav, PowerMode, SHOWCASE_PREFIX, ToAgent, ToShell,
+};
 use sofa_core::library::{ArtFit, Launch, Source};
 use sofa_core::settings::{CaseColor, PadStyle, Settings, ShellMode};
 use sofa_input::{InputEvent, InputHandle, Mode};
@@ -29,8 +31,8 @@ use crate::tray::MenuState;
 use crate::tv::{self, TvControl};
 use crate::win::WindowHandle;
 use crate::{
-    about, autostart, cleanup, config, diagnostics, foreground, icons, launch, library, overlay,
-    padinfo, power_actions, steamgriddb, update,
+    about, autostart, cleanup, client, config, diagnostics, foreground, icons, launch, library,
+    overlay, padinfo, power_actions, steamgriddb, update,
 };
 
 /// How often the input mode is re-evaluated from the foreground window.
@@ -106,6 +108,8 @@ pub enum Action {
     Launch {
         game_id: String,
     },
+    /// Open a store client's own window.
+    OpenLauncher(Launcher),
     /// Hand a game to its uninstaller.
     Uninstall {
         game_id: String,
@@ -358,6 +362,7 @@ fn decide_shell(msg: &ToAgent) -> Vec<Action> {
         ToAgent::Uninstall { game_id } => vec![Action::Uninstall {
             game_id: game_id.clone(),
         }],
+        ToAgent::OpenLauncher { launcher } => vec![Action::OpenLauncher(*launcher)],
         ToAgent::Hidden | ToAgent::Ready => vec![],
         ToAgent::CloseGame => vec![Action::CloseGame],
         ToAgent::Power { action } => vec![Action::Power(*action)],
@@ -723,6 +728,8 @@ pub struct Dispatcher {
     launch_guard: LaunchGuard,
     /// The game launched from the launcher, until it is gone.
     session: Option<GameSession>,
+    /// The store client the user was sent to from the launcher, until they are done there.
+    client: Option<client::ClientSession>,
     /// Title of the game `session` follows (shown in the overlay).
     /// The library id of the game the current session launched.
     session_game: Option<String>,
@@ -805,6 +812,7 @@ impl Dispatcher {
             art_wanted: HashMap::new(),
             launch_guard: LaunchGuard::default(),
             session: None,
+            client: None,
             session_game: None,
             close_after_game: None,
             show_guard: None,
@@ -870,6 +878,7 @@ impl Dispatcher {
                     }
                     self.check_show_guard();
                     self.check_session();
+                    self.check_client();
                     self.refresh_input_mode();
                 }
             }
@@ -969,6 +978,9 @@ impl Dispatcher {
                 ToAgent::Hide { game_id } => tracing::info!(game_id, "hide requested"),
                 ToAgent::Unhide { game_id } => tracing::info!(game_id, "unhide requested"),
                 ToAgent::Uninstall { game_id } => tracing::info!(game_id, "uninstall requested"),
+                ToAgent::OpenLauncher { launcher } => {
+                    tracing::info!(?launcher, "launcher requested");
+                }
                 ToAgent::CloseGame => tracing::info!("close game requested"),
                 ToAgent::Power { action } => tracing::info!(?action, "power requested"),
                 ToAgent::SetPowerMode { mode } => tracing::info!(?mode, "power mode requested"),
@@ -1151,9 +1163,14 @@ impl Dispatcher {
         };
         // Shown with nothing over it counts too: something can hold the foreground without a
         // window on top (a crashed game's leftovers), and pad navigation reaches the launcher
-        // over the pipe without needing focus.
+        // over the pipe without needing focus. Not with a store client up: that may be on
+        // another display, and needs the controller mouse there.
+        let client_up = self.client.as_ref().is_some_and(|c| c.is_up());
         let shell_focused = self.shell_focused()
-            || (self.shell_shown && self.shell_connected && self.window_over_shell().is_none());
+            || (self.shell_shown
+                && self.shell_connected
+                && !client_up
+                && self.window_over_shell().is_none());
         let front_exe = (!shell_focused && !self.game_dirs.is_empty())
             .then(sofa_input::foreground_exe_path)
             .flatten();
@@ -1367,6 +1384,14 @@ impl Dispatcher {
         }
     }
 
+    fn send_launchers(&self) {
+        if self.shell_connected {
+            self.pipe.send(ToShell::Launchers {
+                launchers: sofa_core::library::clients::installed(),
+            });
+        }
+    }
+
     fn send_scanning(&self) {
         if self.shell_connected {
             self.pipe.send(ToShell::Scanning {
@@ -1387,11 +1412,12 @@ impl Dispatcher {
         if let Some(game) = self.library.game(game_id)
             && !game.installed
         {
+            let dialog = steam_dialog(game.source);
             let result = match install_launch(game) {
                 Some(install) => launch::start(&install),
                 None => Err(anyhow::anyhow!("its store cannot be asked to install it")),
             };
-            self.hand_off(game_id, "install", result);
+            self.hand_off(game_id, "install", result, dialog);
             return;
         }
         // Checked before the launch, while the store client is not up yet. A client left
@@ -1428,6 +1454,7 @@ impl Dispatcher {
         // `check_session` hides it once the game shows a window. The taskbar would show
         // over it whenever a launcher window is in front.
         self.session = Some(GameSession::new(Instant::now()));
+        self.client = None;
         self.shell_freed = false;
         self.returned = None;
         self.session_game = Some(game_id.to_owned());
@@ -1446,6 +1473,7 @@ impl Dispatcher {
             tracing::warn!(game_id, "uninstall: not offered for this game");
             return;
         };
+        let dialog = steam_dialog(game.source);
         let result = match (game.source, game.id.strip_prefix("steam:")) {
             (Source::Steam, Some(appid)) => launch::start(&Launch::Uri {
                 uri: format!("steam://uninstall/{appid}"),
@@ -1462,19 +1490,98 @@ impl Dispatcher {
                 )),
             },
         };
-        self.hand_off(game_id, "uninstall", result);
+        self.hand_off(game_id, "uninstall", result, dialog);
     }
 
     /// After handing a game to a store or an uninstaller: step aside so its window is in
-    /// front (Guide brings the launcher back). The next scan picks up the change.
-    fn hand_off(&mut self, game_id: &str, what: &str, result: anyhow::Result<()>) {
+    /// front (Guide brings the launcher back, and so does closing the `dialog`, if it can be
+    /// followed). The next scan picks up the change.
+    fn hand_off(
+        &mut self,
+        game_id: &str,
+        what: &str,
+        result: anyhow::Result<()>,
+        dialog: Option<client::ClientSession>,
+    ) {
         match result {
             Ok(()) => {
+                self.client = dialog.filter(|_| self.session.is_none());
                 tracing::info!(game_id, what, "handed to the store");
                 foreground::unpark_cursor();
                 let _ = self.perform(Action::ToShell(ToShell::Hide));
             }
             Err(e) => tracing::warn!(game_id, what, "{e:#}"),
+        }
+    }
+
+    /// Open a store client over the launcher, which stays behind it: closing the client lands
+    /// in sofa, not on the desktop.
+    fn open_launcher(&mut self, launcher: Launcher) {
+        if self.session.is_some() {
+            tracing::info!(?launcher, "not opened: a game is running");
+            return;
+        }
+        let now = Instant::now();
+        if !self.launch_guard.allow(&format!("{launcher:?}"), now) {
+            tracing::info!(?launcher, "repeated request ignored");
+            return;
+        }
+        match client::open(launcher, now) {
+            Ok(session) => {
+                self.client = Some(session);
+                self.show_guard = None;
+                // Opened by the user now (maybe to download): not sofa's to close anymore.
+                self.close_after_game = None;
+            }
+            Err(e) => tracing::error!(?launcher, "not opened: {e:#}"),
+        }
+    }
+
+    /// Follow the store client the user was sent to: put it in front once its window is up,
+    /// bring the launcher back when it is closed.
+    fn check_client(&mut self) {
+        let Some(mut client) = self.client.take() else {
+            return;
+        };
+        let windows = client.windows();
+        let front = foreground::foreground_window();
+        let seen = client::Seen {
+            window: !windows.is_empty(),
+            shell_focused: self.shell_focused(),
+            game: !windows.contains(&front)
+                && sofa_input::foreground_exe_path().is_some_and(|e| self.game_dirs.contains(&e)),
+        };
+        let step = client.tick(Instant::now(), seen);
+        if step != client::Step::Wait {
+            tracing::info!(?step, "store client");
+        }
+        match step {
+            client::Step::Wait => self.client = Some(client),
+            client::Step::Front => {
+                self.client = Some(client);
+                foreground::unpark_cursor();
+                let fronted = windows.contains(&front)
+                    || windows
+                        .first()
+                        .is_some_and(|&w| foreground::activate_raw(w));
+                if !fronted && self.shell_shown {
+                    let _ = self.perform(Action::ToShell(ToShell::Hide));
+                }
+            }
+            client::Step::Return | client::Step::Back => {
+                // A full-screen window is the launcher itself, or a game sofa does not know
+                // yet (just installed): neither needs the launcher on top.
+                if step == client::Step::Return
+                    && self.settings.shell.mode == ShellMode::Full
+                    && !sofa_input::foreground_is_fullscreen()
+                {
+                    for action in open_shell(self.snapshot()) {
+                        let _ = self.perform(action);
+                    }
+                }
+                let _ = self.perform(Action::Rescan);
+            }
+            client::Step::Drop => {}
         }
     }
 
@@ -1716,6 +1823,7 @@ impl Dispatcher {
                 self.send_overlay();
                 return self.perform(Action::ToShell(ToShell::Show));
             }
+            Action::OpenLauncher(launcher) => self.open_launcher(launcher),
             Action::CloseGame => {
                 let game = sofa_input::top_window_where(|exe| self.game_dirs.contains(exe));
                 let asked = game.is_some_and(overlay::close_window);
@@ -1831,6 +1939,7 @@ impl Dispatcher {
             Action::SendLibrary => {
                 self.send_library();
                 self.send_scanning();
+                self.send_launchers();
                 self.send_pad();
                 self.send_settings();
                 if let Some(id) = self.returned.take() {
@@ -1882,6 +1991,7 @@ impl Dispatcher {
                 self.library.apply_scan(scanned);
                 self.library_changed();
                 self.send_scanning();
+                self.send_launchers();
                 // New games get their controller support looked up once, before anyone
                 // launches them.
                 let new = self.library.pad_lookups();
@@ -2140,6 +2250,13 @@ impl Dispatcher {
             run_at_logon: autostart::is_enabled(),
         }
     }
+}
+
+/// Follow the dialog Steam is about to show for a game of `source`; call before asking for it.
+fn steam_dialog(source: Source) -> Option<client::ClientSession> {
+    (source == Source::Steam)
+        .then(|| client::expect_dialog(Launcher::Steam, Instant::now()))
+        .flatten()
 }
 
 /// How to have a game's store install it: Steam's install dialog, or the Epic
@@ -2541,6 +2658,12 @@ mod tests {
             vec![Action::Uninstall {
                 game_id: "x".into()
             }]
+        );
+        assert_eq!(
+            from_shell(ToAgent::OpenLauncher {
+                launcher: Launcher::Steam
+            }),
+            vec![Action::OpenLauncher(Launcher::Steam)]
         );
         assert_eq!(from_shell(ToAgent::Hidden), vec![]);
     }

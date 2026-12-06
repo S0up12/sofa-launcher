@@ -1,6 +1,8 @@
 //! Foreground-window helpers: who is in front (input mode) and Stripped-mode Guide
 //! (minimise whatever window, usually a game, is in front).
 
+use std::collections::HashMap;
+
 use windows::Win32::Foundation::POINT;
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
@@ -115,20 +117,11 @@ pub fn set_taskbar_hidden(hidden: bool) {
 /// game's installer or launcher that Windows did not let take the foreground. Skips
 /// `skip_pids` (the agent's own on-screen keyboard), tool/overlay windows and the taskbar.
 pub fn window_over_shell(shell_pids: &[u32], skip_pids: &[u32]) -> Option<HWND> {
-    unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> BOOL {
-        // SAFETY: lparam is the &mut Vec<HWND> passed below, alive for the whole EnumWindows.
-        unsafe { &mut *(lparam.0 as *mut Vec<HWND>) }.push(hwnd);
-        true.into()
-    }
-    let mut windows: Vec<HWND> = Vec::new();
-    // SAFETY: the callback only touches `windows` through lparam, which outlives the call;
-    // the rest are read-only queries on handles that may go stale (they then fail).
+    // SAFETY: read-only queries on handles that may go stale (they then fail).
     unsafe {
-        let _ = EnumWindows(Some(collect), LPARAM(&mut windows as *mut _ as isize));
-        // EnumWindows walks the z-order top down: candidates are the windows before the
-        // launcher's.
+        // Candidates are the windows before the launcher's.
         let mut above = Vec::new();
-        for hwnd in windows {
+        for hwnd in top_level_windows() {
             if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
                 continue;
             }
@@ -144,11 +137,9 @@ pub fn window_over_shell(shell_pids: &[u32], skip_pids: &[u32]) -> Option<HWND> 
                     .find(|(_, r)| overlaps(r, &rect))
                     .map(|(h, _)| h);
             }
-            let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
-            let overlay = WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0 | WS_EX_TRANSPARENT.0;
             if pid != 0
                 && !skip_pids.contains(&pid)
-                && ex & overlay == 0
+                && !is_overlay(hwnd)
                 && !is_shell_class(&class_name(hwnd))
                 && rect.right > rect.left
                 && rect.bottom > rect.top
@@ -158,6 +149,58 @@ pub fn window_over_shell(shell_pids: &[u32], skip_pids: &[u32]) -> Option<HWND> 
         }
         None
     }
+}
+
+/// Smallest window [`app_windows`] counts: a store's dialogs are larger, its notifications
+/// (a game finished downloading) smaller.
+const MIN_APP_SIZE: (i32, i32) = (300, 150);
+
+/// Visible, not minimised windows of the programs whose full path `matches`, top first, as
+/// plain numbers. Dialogs count; menus, tooltips and notifications do not.
+pub fn app_windows(matches: impl Fn(&str) -> bool) -> Vec<isize> {
+    let mut checked: HashMap<u32, bool> = HashMap::new();
+    top_level_windows()
+        .into_iter()
+        .filter(|&hwnd| {
+            let mut pid = 0u32;
+            let mut rect = RECT::default();
+            // SAFETY: read-only queries on a handle that may go stale (they then fail).
+            let shown = unsafe {
+                GetWindowThreadProcessId(hwnd, Some(&mut pid));
+                IsWindowVisible(hwnd).as_bool()
+                    && !IsIconic(hwnd).as_bool()
+                    && !is_overlay(hwnd)
+                    && GetWindowRect(hwnd, &mut rect).is_ok()
+            };
+            shown
+                && rect.right - rect.left >= MIN_APP_SIZE.0
+                && rect.bottom - rect.top >= MIN_APP_SIZE.1
+                && *checked
+                    .entry(pid)
+                    .or_insert_with(|| crate::cleanup::exe_path(pid).is_some_and(|e| matches(&e)))
+        })
+        .map(|hwnd| hwnd.0 as isize)
+        .collect()
+}
+
+/// Every top-level window in z-order, top first.
+fn top_level_windows() -> Vec<HWND> {
+    unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        // SAFETY: lparam is the &mut Vec<HWND> passed below, alive for the whole EnumWindows.
+        unsafe { &mut *(lparam.0 as *mut Vec<HWND>) }.push(hwnd);
+        true.into()
+    }
+    let mut windows: Vec<HWND> = Vec::new();
+    // SAFETY: the callback only touches `windows` through lparam, which outlives the call.
+    let _ = unsafe { EnumWindows(Some(collect), LPARAM(&mut windows as *mut _ as isize)) };
+    windows
+}
+
+/// A tool or overlay window (menu, tooltip, notification), not an app's own.
+fn is_overlay(hwnd: HWND) -> bool {
+    // SAFETY: read-only query; a stale handle just fails.
+    let ex = unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32;
+    ex & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0 | WS_EX_TRANSPARENT.0) != 0
 }
 
 fn overlaps(a: &RECT, b: &RECT) -> bool {
@@ -189,6 +232,11 @@ pub fn activate(hwnd: HWND) -> bool {
         }
         GetForegroundWindow() == hwnd
     }
+}
+
+/// [`activate`] for a window from [`app_windows`].
+pub fn activate_raw(window: isize) -> bool {
+    activate(HWND(window as *mut std::ffi::c_void))
 }
 
 fn class_name(hwnd: HWND) -> String {

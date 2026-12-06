@@ -12,8 +12,8 @@ use sofa_core::ipc::ToAgent;
 use tauri::{Manager, WebviewWindow, WindowEvent};
 
 use crate::agent_link::{
-    AgentLink, LibraryCache, LibrarySnapshot, MAIN_WINDOW, OverlaySnapshot, PadSnapshot,
-    ScanningSnapshot, SettingsSnapshot,
+    AgentLink, LaunchersSnapshot, LibraryCache, LibrarySnapshot, MAIN_WINDOW, OverlaySnapshot,
+    PadSnapshot, ScanningSnapshot, SettingsSnapshot,
 };
 
 /// Ask the agent to launch a game (front-end: `invoke("launch", { gameId })`).
@@ -33,6 +33,12 @@ fn library(cache: tauri::State<'_, LibraryCache>) -> LibrarySnapshot {
 #[tauri::command]
 fn scanning(cache: tauri::State<'_, LibraryCache>) -> ScanningSnapshot {
     cache.scanning()
+}
+
+/// The store clients on this PC (same pattern as [`library`]).
+#[tauri::command]
+fn launchers(cache: tauri::State<'_, LibraryCache>) -> LaunchersSnapshot {
+    cache.launchers()
 }
 
 /// Which button labels to show (same pattern as [`library`]).
@@ -200,6 +206,7 @@ fn main() -> anyhow::Result<()> {
             launch,
             library,
             scanning,
+            launchers,
             pad,
             settings,
             overlay,

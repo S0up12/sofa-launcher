@@ -99,6 +99,21 @@ pub struct FoundTv {
     pub name: String,
 }
 
+/// A store client the shell can ask for. A closed list on purpose: the agent decides what is
+/// started, the shell never names a program or address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Launcher {
+    Steam,
+    Epic,
+    Xbox,
+    Gog,
+    Ea,
+    Ubisoft,
+    Rockstar,
+    Battlenet,
+}
+
 /// A Windows Settings page setup opens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -154,6 +169,10 @@ pub enum ToShell {
     /// after the shell's `Hello`.
     Scanning {
         active: bool,
+    },
+    /// The store clients on this PC. Sent after the shell's `Hello` and after every scan.
+    Launchers {
+        launchers: Vec<Launcher>,
     },
     /// Button glyphs of the connected controller. Sent after the shell's `Hello` and when
     /// a controller connects.
@@ -268,6 +287,10 @@ pub enum ToAgent {
     /// tile offers it.
     Uninstall {
         game_id: String,
+    },
+    /// Open a store client's own window; the launcher comes back when it is closed.
+    OpenLauncher {
+        launcher: Launcher,
     },
     /// Ask the running game to close (overlay).
     CloseGame,
@@ -573,6 +596,28 @@ mod tests {
             assert_eq!(encode(&msg).unwrap(), format!("{json}\n"));
             assert_eq!(decode::<ToAgent>(json).unwrap(), msg);
         }
+    }
+
+    #[test]
+    fn only_known_launchers_can_be_opened() {
+        let open = |l: &str| {
+            decode::<ToAgent>(&format!(r#"{{"type":"open_launcher","launcher":{l}}}"#)).ok()
+        };
+        assert_eq!(
+            open(r#""steam""#),
+            Some(ToAgent::OpenLauncher {
+                launcher: Launcher::Steam
+            })
+        );
+        assert_eq!(open(r#""cmd.exe""#), None);
+        assert_eq!(open(r#""steam://run/1""#), None);
+        assert_eq!(
+            encode(&ToShell::Launchers {
+                launchers: vec![Launcher::Steam]
+            })
+            .unwrap(),
+            "{\"type\":\"launchers\",\"launchers\":[\"steam\"]}\n"
+        );
     }
 
     #[test]

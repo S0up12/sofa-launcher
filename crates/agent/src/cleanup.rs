@@ -104,7 +104,7 @@ pub(crate) fn processes() -> Vec<(u32, String)> {
     out
 }
 
-fn exe_path(pid: u32) -> Option<String> {
+pub(crate) fn exe_path(pid: u32) -> Option<String> {
     if pid == 0 {
         return None;
     }

@@ -15,6 +15,7 @@
 //! ```
 
 pub mod battlenet;
+pub mod clients;
 pub mod ea;
 pub mod epic;
 pub mod folders;

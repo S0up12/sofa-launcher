@@ -107,7 +107,7 @@ pub fn uninstalls(command: &str, uid: &str) -> bool {
 }
 
 /// The client: its installed-programs entry, else the default folder.
-fn client_exe(programs: &[Program]) -> Option<PathBuf> {
+pub(super) fn client_exe(programs: &[Program]) -> Option<PathBuf> {
     programs
         .iter()
         .filter(|p| p.get("DisplayName") == Some("Battle.net"))

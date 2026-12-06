@@ -894,13 +894,13 @@ impl GameDirs {
 }
 
 /// `path` lies strictly inside `dir`; both already [`normalize`]d.
-fn is_inside(path: &str, dir: &str) -> bool {
+pub(crate) fn is_inside(path: &str, dir: &str) -> bool {
     path.len() > dir.len() && path.starts_with(dir) && path.as_bytes()[dir.len()] == b'\\'
 }
 
 /// Lowercase, `\` separators, no `\\?\` prefix, no empty or `.` components, no trailing
 /// separator. UNC paths keep their leading `\\`.
-fn normalize(path: &str) -> String {
+pub(crate) fn normalize(path: &str) -> String {
     let path = path.replace('/', "\\");
     let path = if let Some(rest) = path.strip_prefix(r"\\?\UNC\") {
         format!(r"\\{rest}")

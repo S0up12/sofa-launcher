@@ -13,6 +13,7 @@
 mod about;
 mod autostart;
 mod cleanup;
+mod client;
 mod config;
 mod cover;
 mod diagnostics;

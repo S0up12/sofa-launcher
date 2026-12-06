@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::Serialize;
-use sofa_core::ipc::{self, LineSplitter, ToAgent, ToShell};
+use sofa_core::ipc::{self, Launcher, LineSplitter, ToAgent, ToShell};
 use sofa_core::library::GameTile;
 use sofa_core::settings::PadStyle;
 use sofa_core::winsec;
@@ -44,6 +44,8 @@ pub const TILT_EVENT: &str = "tilt";
 pub const LIBRARY_EVENT: &str = "library";
 /// Front-end event carrying a [`ScanningSnapshot`].
 pub const SCANNING_EVENT: &str = "scanning";
+/// Front-end event carrying a [`LaunchersSnapshot`].
+pub const LAUNCHERS_EVENT: &str = "launchers";
 /// Front-end event carrying a [`PadSnapshot`].
 pub const PAD_EVENT: &str = "pad";
 /// Front-end event carrying a [`SettingsSnapshot`].
@@ -74,6 +76,13 @@ pub struct LibrarySnapshot {
 pub struct ScanningSnapshot {
     pub seq: u64,
     pub active: bool,
+}
+
+/// The store clients on this PC; `seq` shares the counter with [`LibrarySnapshot`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct LaunchersSnapshot {
+    pub seq: u64,
+    pub launchers: Vec<Launcher>,
 }
 
 /// Which button labels to show; `seq` shares the counter with [`LibrarySnapshot`].
@@ -107,6 +116,7 @@ struct Cached {
     seq: u64,
     library: LibrarySnapshot,
     scanning: ScanningSnapshot,
+    launchers: LaunchersSnapshot,
     pad: PadSnapshot,
     settings: SettingsSnapshot,
     overlay: OverlaySnapshot,
@@ -124,6 +134,24 @@ impl LibraryCache {
 
     pub fn scanning(&self) -> ScanningSnapshot {
         self.0.lock().map(|c| c.scanning).unwrap_or_default()
+    }
+
+    pub fn launchers(&self) -> LaunchersSnapshot {
+        self.0
+            .lock()
+            .map(|c| c.launchers.clone())
+            .unwrap_or_default()
+    }
+
+    /// Store the store clients under the next sequence number.
+    fn set_launchers(&self, launchers: Vec<Launcher>) -> LaunchersSnapshot {
+        let mut c = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        c.seq += 1;
+        c.launchers = LaunchersSnapshot {
+            seq: c.seq,
+            launchers,
+        };
+        c.launchers.clone()
     }
 
     pub fn pad(&self) -> PadSnapshot {
@@ -357,6 +385,12 @@ fn handle(app: &AppHandle, msg: ToShell) {
             }
         }
         ToShell::Scanning { active } => emit_scanning(app, active),
+        ToShell::Launchers { launchers } => {
+            let snapshot = app.state::<LibraryCache>().set_launchers(launchers);
+            if let Err(e) = app.emit(LAUNCHERS_EVENT, snapshot) {
+                eprintln!("sofa-shell: emit launchers: {e}");
+            }
+        }
         ToShell::Pad {
             style,
             vigem_missing,

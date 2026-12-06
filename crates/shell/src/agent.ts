@@ -12,6 +12,7 @@ import type { ArtFit, CaseColor, GameTile, View } from "./library";
 type Snapshot = { seq: number };
 type LibrarySnapshot = Snapshot & { games: GameTile[] };
 type ScanningSnapshot = Snapshot & { active: boolean };
+type LaunchersSnapshot = Snapshot & { launchers: Launcher[] };
 type PadSnapshot = Snapshot & { style: PadStyle; vigem_missing: boolean; connected: boolean };
 type SettingsSnapshot = Snapshot & { settings: Settings };
 
@@ -465,6 +466,28 @@ export function onScanning(handler: (active: boolean) => void): () => void {
   };
 }
 
+/** A store client the agent can open. */
+export type Launcher = "steam" | "epic" | "xbox" | "gog" | "ea" | "ubisoft" | "rockstar" | "battlenet";
+export const LAUNCHER_LABEL: Record<Launcher, string> = {
+  steam: "Steam",
+  epic: "Epic Games",
+  xbox: "Xbox",
+  gog: "GOG Galaxy",
+  ea: "EA app",
+  ubisoft: "Ubisoft Connect",
+  rockstar: "Rockstar Games",
+  battlenet: "Battle.net",
+};
+
+/** Subscribe to the store clients on this PC. */
+export function onLaunchers(handler: (launchers: Launcher[]) => void): () => void {
+  if (!isTauri()) {
+    queueMicrotask(() => handler(["steam", "epic", "xbox"]));
+    return () => {};
+  }
+  return follow<LaunchersSnapshot>("launchers", "launchers", (s) => handler(s.launchers));
+}
+
 /** Subscribe to the connected controller: its button style, and whether ViGEmBus is missing. */
 export function onPad(handler: (style: PadStyle, vigemMissing: boolean, connected: boolean) => void): () => void {
   if (!isTauri()) return () => {};
@@ -598,6 +621,7 @@ export type PowerMode = "efficiency" | "balanced" | "performance";
 export type Overlay = { game: string | null; power_mode: PowerMode | null; disc?: string | null };
 export type PowerAction = "sleep" | "restart" | "shut_down";
 export type AgentCommand =
+  | { type: "open_launcher"; launcher: Launcher }
   | { type: "close_game" }
   | { type: "ready" }
   | { type: "export_diagnostics" }
