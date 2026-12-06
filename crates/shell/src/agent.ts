@@ -43,6 +43,8 @@ export type Settings = {
     /** Sort order and layout the launcher opens with. */
     default_view: View;
     default_layout: Layout;
+    /** Layouts the layout button skips (see `layoutsOn`). */
+    hidden_layouts: Layout[];
     hints: "top" | "bottom" | "hidden";
     clock: "off" | "h24" | "h12";
     wordmark: "both" | "icon" | "text";
@@ -111,6 +113,7 @@ export const DEFAULT_SETTINGS: Settings = {
   ui: {
     default_view: "title",
     default_layout: "coverflow",
+    hidden_layouts: [],
     hints: "bottom",
     clock: "h24",
     wordmark: "both",

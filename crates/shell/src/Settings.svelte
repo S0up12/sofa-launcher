@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Settings menu (Y): Games, Screen, Cases, Motion & sound, Controller, Keyboard and System
+  // Settings menu (Y): Games, Layouts, Screen, Cases, Motion & sound, Controller, Keyboard and System
   // pages, switched with LB/RB. Up/down picks a row, left/right or A changes it. Every
   // change goes to the agent, which checks, applies and saves it and sends the settings back;
   // nothing is kept here. Cases can be set for one layout (its own look over the shared one),
@@ -18,7 +18,7 @@
     type UpdateState,
   } from "./agent";
   import { keyLabel, tool, type Button, type Tool } from "./glyphs";
-  import { LAYOUTS, LAYOUT_LABEL, pointerMoved, type Layout, type Nav } from "./grid";
+  import { LAYOUTS, LAYOUT_LABEL, layoutsOn, pointerMoved, type Layout, type Nav } from "./grid";
   import { VIEWS, VIEW_LABEL } from "./library";
 
   type Props = {
@@ -177,7 +177,7 @@
 
   /** What a preset keeps: the look (Screen, Cases, Motion & sound), with each layout's own. */
   const PRESET_KEYS = [
-    "default_view", "default_layout", "hints", "glyphs", "shortcut_badges", "sounds", "volume", "idle_dim", "clock", "wordmark", "game_count", "logo_size", "background_blur",
+    "default_view", "default_layout", "hidden_layouts", "hints", "glyphs", "shortcut_badges", "sounds", "volume", "idle_dim", "clock", "wordmark", "game_count", "logo_size", "background_blur",
     "backlight", "reflections", "case_header", "case_color", "case_motion", "disc_animation", "glint", "fades",
     "trailers", "detail_screenshots", "layouts",
   ] as const;
@@ -226,9 +226,26 @@
         label: "Save as preset",
         action: "Name…",
         run: () => onenter("Name for this preset (a saved name is replaced)", savePreset),
-        note: "Saves the look: Screen, Cases and Motion & sound, with the start view and layout and each layout's own look.",
+        note: "Saves the look: Screen, Cases and Motion & sound, with the start view, the layouts and each layout's own look.",
       },
     ];
+  }
+
+  function layoutSwitch(l: Layout): Row {
+    const start = l === settings.ui.default_layout;
+    return {
+      label: LAYOUT_LABEL[l],
+      value: layoutsOn(settings.ui).includes(l),
+      choices: ON_OFF,
+      set: (on) => {
+        if (start) return;
+        const hidden = $state.snapshot(settings.ui.hidden_layouts).filter((h) => h !== l);
+        void toAgent({ type: "set_setting", path: "/ui/hidden_layouts", value: on ? hidden : [...hidden, l] });
+      },
+      note: start
+        ? "The start layout is always on. Pick another start layout to switch this one off."
+        : "Off: the layout button skips it",
+    };
   }
 
   const pages = $derived<{ title: string; rows: Row[] }[]>([
@@ -240,11 +257,6 @@
           path: "/ui/default_view",
           choices: VIEWS.map((v) => ({ value: v, label: VIEW_LABEL[v] })),
           note: "Sort order the launcher opens with",
-        },
-        {
-          label: "Start layout",
-          path: "/ui/default_layout",
-          choices: LAYOUTS.map((l) => ({ value: l, label: LAYOUT_LABEL[l] })),
         },
         {
           label: "Games not installed",
@@ -289,6 +301,18 @@
           ],
           note: "Where games without art get their cover, background and logo. SteamGridDB needs a free key (Setup); a game's case editor offers the Steam store's either way.",
         },
+      ],
+    },
+    {
+      title: "Layouts",
+      rows: [
+        {
+          label: "Start layout",
+          path: "/ui/default_layout",
+          choices: LAYOUTS.map((l) => ({ value: l, label: LAYOUT_LABEL[l] })),
+          note: "The layout the launcher opens with",
+        },
+        ...LAYOUTS.map(layoutSwitch),
       ],
     },
     {
@@ -513,7 +537,7 @@
             confirmReset = false;
             void toAgent({ type: "reset_settings" });
           },
-          note: "The Screen, Cases, Motion & sound and Controller pages back to their defaults. Games, keys, presets, sign-in and TV settings stay.",
+          note: "The Layouts, Screen, Cases, Motion & sound and Controller pages back to their defaults. Games, keys, presets, sign-in and TV settings stay.",
         },
         {
           label: "Developer mode",

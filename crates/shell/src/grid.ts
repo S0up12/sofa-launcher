@@ -58,6 +58,12 @@ export function pointerMoved(e: MouseEvent): boolean {
 export const LAYOUTS = ["coverflow", "shelf", "wall"] as const;
 export type Layout = (typeof LAYOUTS)[number];
 export const LAYOUT_LABEL: Record<Layout, string> = { coverflow: "Coverflow", shelf: "Shelf", wall: "Wall" };
+
+/** The layouts to switch between. The start layout is always one, so there is never none. */
+export function layoutsOn(ui: { default_layout: Layout; hidden_layouts: Layout[] }): Layout[] {
+  return LAYOUTS.filter((l) => l === ui.default_layout || !ui.hidden_layouts.includes(l));
+}
+
 /** The wall fills columns top to bottom, this many cases high. */
 export const WALL_ROWS = 3;
 

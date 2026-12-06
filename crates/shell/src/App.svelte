@@ -78,7 +78,7 @@
   import SetupPanel from "./Setup.svelte";
   import { navSound, play, type Sound } from "./sounds";
   import { glyph, KEY_ICON, keyLabel, tool, type Button, type Tool } from "./glyphs";
-  import { LAYOUTS, LAYOUT_LABEL, WALL_ROWS, moveFocus, moveInLayout, pointerMoved, shiftedWall, type Layout, type Nav } from "./grid";
+  import { LAYOUT_LABEL, WALL_ROWS, layoutsOn, moveFocus, moveInLayout, pointerMoved, shiftedWall, type Layout, type Nav } from "./grid";
   import {
     VIEWS,
     VIEW_LABEL,
@@ -486,7 +486,8 @@
   }
 
   function nextLayout() {
-    layout = LAYOUTS[(LAYOUTS.indexOf(layout) + 1) % LAYOUTS.length];
+    const on = layoutsOn(settings.ui);
+    layout = on[(on.indexOf(layout) + 1) % on.length];
     notify(LAYOUT_LABEL[layout]);
   }
 
@@ -752,7 +753,7 @@
       tool("rt", "Search", SearchIcon, () => libraryAction("search")),
       tool("lb", VIEW_LABEL[view], ListFilterIcon, () => libraryAction("left_shoulder")),
       tool("lt", settings.ui.show_uninstalled ? "All games" : "Installed games", settings.ui.show_uninstalled ? LibraryIcon : HardDriveIcon, toggleUninstalled),
-      tool("ls", LAYOUT_LABEL[layout], LAYOUT_ICON[layout], () => libraryAction("layout")),
+      layoutsOn(settings.ui).length > 1 && tool("ls", LAYOUT_LABEL[layout], LAYOUT_ICON[layout], () => libraryAction("layout")),
       tool("rb", showHidden ? "Back to games" : "Hidden games", showHidden ? ArrowLeftIcon : EyeOffIcon, () =>
         libraryAction("right_shoulder"),
       ),
@@ -1418,6 +1419,8 @@
         layout = s.ui.default_layout;
         if (loaded) home();
       }
+      // The layout in use was switched off.
+      if (!layoutsOn(s.ui).includes(layout)) layout = s.ui.default_layout;
       settings = s;
     }),
   );

@@ -251,6 +251,8 @@ pub struct UiSettings {
     pub default_view: LibraryView,
     /// Layout the launcher opens with.
     pub default_layout: CaseLayout,
+    /// Layouts L3 skips. The start layout is always on, also when listed here.
+    pub hidden_layouts: Vec<CaseLayout>,
     /// Where the button hints sit.
     pub hints: HintBar,
     pub clock: Clock,
@@ -347,6 +349,7 @@ impl Default for UiSettings {
         Self {
             default_view: LibraryView::Title,
             default_layout: CaseLayout::Coverflow,
+            hidden_layouts: Vec::new(),
             hints: HintBar::Bottom,
             clock: Clock::H24,
             wordmark: Wordmark::Both,
@@ -744,6 +747,11 @@ mod tests {
         assert_eq!((s.ui.logo_size, s.ui.background_blur), (120, 0));
         let s = s.with_change("/ui/background_blur", 200.into()).unwrap();
         assert_eq!(s.ui.background_blur, 100, "clamped");
+        assert!(s.ui.hidden_layouts.is_empty());
+        let s = s
+            .with_change("/ui/hidden_layouts", serde_json::json!(["shelf"]))
+            .unwrap();
+        assert_eq!(s.ui.hidden_layouts, [CaseLayout::Shelf]);
     }
 
     #[test]
