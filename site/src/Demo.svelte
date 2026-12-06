@@ -2,7 +2,7 @@
   // The hero IS the launcher stage (crates/shell/src/stage.ts): copy on top, cases on the floor below.
   // three.js is a lazy chunk, started right after first paint.
   import { onMount } from "svelte";
-  import { LAYOUTS, LAYOUT_LABEL, moveInLayout, type Layout, type Nav } from "../../crates/shell/src/grid";
+  import { Drag, LAYOUTS, LAYOUT_LABEL, WALL_ROWS, moveInLayout, shiftedWall, type Layout, type Nav } from "../../crates/shell/src/grid";
   import { tileHue } from "../../crates/shell/src/library";
   import type { Stage, Item } from "../../crates/shell/src/stage";
   import Glyph from "./sections/Glyph.svelte";
@@ -44,6 +44,9 @@
   let hidden = $state(false);
   let focused = $state(5); // start mid-shelf so cases stand on both sides
   let layout = $state<Layout>("coverflow");
+  // The wall stands still at this column, as in the launcher: hovering only brings a case
+  // forward (turning to it put the next case under the cursor, and so on).
+  let wallCol = $state(0);
   let playing = $state<string>();
   let still = $state(false);
   let mouseTilt = $state<[number, number]>([0, 0]);
@@ -71,13 +74,14 @@
 
   function push() {
     if (!stage) return;
-    const [lo, hi] = span(focused, layout);
+    const anchor = layout === "wall" ? wallCol * WALL_ROWS : focused;
+    const [lo, hi] = span(focused, layout, anchor);
     const items: Item[] = GAMES.slice(lo, hi).map((g, j) => {
       const i = lo + j;
       return {
         key: g.id,
         focused: i === focused,
-        place: place(i, focused, layout),
+        place: place(i, focused, layout, anchor),
         look: {
           title: g.title,
           store: g.store,
@@ -104,12 +108,12 @@
   }
   $effect(() => {
     // Track everything push() reads.
-    focused; layout; playing; asleep; still; ready;
+    focused; layout; wallCol; playing; asleep; still; ready;
     push();
   });
   // After update(), which resets the tilt.
   $effect(() => {
-    ready; focused; layout; playing; asleep; still;
+    ready; focused; layout; wallCol; playing; asleep; still;
     stage?.setTilt(...(still ? [0, 0] : mouseTilt) as [number, number]);
   });
 
@@ -142,13 +146,50 @@
       return;
     }
     if (n === "accept") return play();
-    focused = moveInLayout(focused, n, GAMES.length, layout);
+    if (layout === "wall" && (n === "left" || n === "right")) {
+      const to = shiftedWall(focused, wallCol, n === "left" ? -1 : 1, GAMES.length);
+      if (to) ({ col: wallCol, focused } = to);
+    } else focused = moveInLayout(focused, n, GAMES.length, layout);
   }
   function step(d: 1 | -1) {
     nav(d > 0 ? "right" : "left");
   }
+  function setLayout(l: Layout) {
+    if (l === "wall" && layout !== "wall") wallCol = Math.floor(focused / WALL_ROWS);
+    layout = l;
+  }
   function cycle(d: 1 | -1) {
-    if (!playing) layout = LAYOUTS[(LAYOUTS.indexOf(layout) + d + LAYOUTS.length) % LAYOUTS.length];
+    if (!playing) setLayout(LAYOUTS[(LAYOUTS.indexOf(layout) + d + LAYOUTS.length) % LAYOUTS.length]);
+  }
+
+  // The wheel moves through the cases while the cursor is on them (below the headline, with
+  // the whole demo in view). The page scrolls as ever over the headline, past the first and
+  // last case, and until a scroll that began on the page has come to rest.
+  const WHEEL_STEP = 100; // as App.svelte
+  const PAGE_REST_MS = 250;
+  let wheeled = 0;
+  let pageWheel = -Infinity;
+  function takesWheel(e: WheelEvent, d: number): boolean {
+    if (!d || e.ctrlKey || !ready || playing || e.timeStamp - pageWheel < PAGE_REST_MS) return false;
+    const r = box.getBoundingClientRect();
+    if (r.top < -1 || r.bottom > innerHeight + 1 || e.clientY < copy.getBoundingClientRect().bottom) return false;
+    const [at, last] =
+      layout === "wall" ? [wallCol, Math.floor((GAMES.length - 1) / WALL_ROWS)] : [focused, GAMES.length - 1];
+    return d > 0 ? at < last : at > 0;
+  }
+  function onwheel(e: WheelEvent) {
+    const raw = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    const d = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? raw * 33 : raw;
+    if (!takesWheel(e, d)) {
+      wheeled = 0;
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation(); // not the page's (see pageWheel)
+    wheeled += d;
+    if (Math.abs(wheeled) < WHEEL_STEP) return;
+    wheeled = 0;
+    step(d > 0 ? 1 : -1);
   }
 
   const KEYS: Record<string, Nav> = {
@@ -168,21 +209,21 @@
     nav(n);
   }
 
-  // Click picks (the focused case plays), drag or swipe moves one case per 70 px.
-  let drag: { x: number; moved: boolean } | undefined;
+  // Click picks (the focused case plays), drag or swipe moves one case per 70 px (the wall
+  // a column per column's width).
+  let drag: Drag | undefined;
   let dragged = false;
   function down(e: PointerEvent) {
-    drag = { x: e.clientX, moved: false };
+    if (e.button !== 0) return;
+    drag = new Drag(e.clientX, layout === "wall" ? 0.13 * size.h * size.scale : 70);
     dragged = false;
     canvas!.setPointerCapture(e.pointerId);
   }
   function move(e: PointerEvent) {
     if (!drag) return;
-    const dx = e.clientX - drag.x;
-    if (Math.abs(dx) < 70) return;
-    drag.x = e.clientX;
-    dragged = true;
-    step(dx < 0 ? 1 : -1);
+    const n = drag.to(e.clientX);
+    if (drag.started) dragged = true;
+    for (let i = 0; i < Math.abs(n); i++) step(n > 0 ? 1 : -1);
   }
   function click(e: MouseEvent) {
     if (dragged || !ready || playing) return;
@@ -206,7 +247,7 @@
     hoverFrame = requestAnimationFrame(() => hover(x, y, over));
   }
   function hover(x: number, y: number, over: boolean) {
-    if (!stage || !canvas) return;
+    if (!stage || !canvas || drag) return;
     const key = over && !playing ? stage.pick(x, y) : undefined;
     canvas.style.cursor = key ? "pointer" : "";
     if (key && layout === "wall" && key !== game.id) {
@@ -259,6 +300,10 @@
     };
     onmq();
     mq.addEventListener("change", onmq);
+    // Not passive: over the cases the page must not scroll.
+    box.addEventListener("wheel", onwheel, { passive: false });
+    const onPageWheel = (e: WheelEvent) => (pageWheel = e.timeStamp);
+    addEventListener("wheel", onPageWheel, { passive: true });
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(box);
@@ -273,6 +318,7 @@
     const poller = setInterval(poll, 80);
     return () => {
       mq.removeEventListener("change", onmq);
+      removeEventListener("wheel", onPageWheel);
       ro.disconnect();
       if (ric) cancelIdleCallback(idle as number);
       else clearTimeout(idle as ReturnType<typeof setTimeout>);
@@ -327,8 +373,7 @@
           bind:this={canvas}
           onpointerdown={down}
           onpointermove={move}
-          onpointerup={() => (drag = undefined)}
-          onpointercancel={() => (drag = undefined)}
+          onlostpointercapture={() => (drag = undefined)}
           onclick={click}
         ></canvas>
       </div>
@@ -348,7 +393,7 @@
       <div class="ctl">
         <div class="bar" role="group" aria-label="Layout">
           {#each LAYOUTS as l}
-            <button class="seg" type="button" aria-pressed={layout === l} onclick={() => (layout = l)} disabled={!!playing}>
+            <button class="seg" type="button" aria-pressed={layout === l} onclick={() => setLayout(l)} disabled={!!playing}>
               {LAYOUT_LABEL[l]}
             </button>
           {/each}

@@ -1,9 +1,5 @@
 <script lang="ts">
   import { links } from "../links";
-  const support = [
-    { name: "Patreon", url: links.patreon },
-    { name: "Ko-fi", url: links.kofi },
-  ];
 </script>
 
 <section id="download" aria-labelledby="download-title">
@@ -15,17 +11,7 @@
     <div class="support">
       <h3>Support sofa</h3>
       <p>sofa is free. If you like it, you can chip in.</p>
-      <ul>
-        {#each support as s (s.name)}
-          <li>
-            {#if s.url}
-              <a href={s.url}>{s.name}</a>
-            {:else}
-              <span>{s.name}</span> <small>Coming soon</small>
-            {/if}
-          </li>
-        {/each}
-      </ul>
+      <a href={links.kofi}>Ko-fi</a>
     </div>
   </div>
 </section>
@@ -39,9 +25,5 @@
   .support { margin: clamp(3rem, 7vw, 5rem) auto 0; max-width: 44ch; padding-top: 2rem; border-top: 1px solid var(--line); }
   h3 { margin: 0 0 0.5rem; font-size: 1.2rem; font-weight: 400; color: var(--focus); }
   .support p { margin: 0; color: var(--ink-muted); }
-  ul { list-style: none; margin: 1.25rem 0 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 0.75rem 2rem; }
-  li { min-height: 44px; display: inline-flex; align-items: center; gap: 0.5rem; }
-  li a { color: var(--focus); }
-  li span { color: var(--ink); }
-  small { color: var(--ink-muted); font-size: 0.85rem; }
+  .support a { display: inline-flex; align-items: center; min-height: 44px; margin-top: 1.25rem; color: var(--focus); }
 </style>
