@@ -1,7 +1,7 @@
-//! Closing the store client a game launch pulled up (e.g. the Rockstar launcher behind
-//! GTA V) once the game exits, so switching games leaves nothing running. Only clients that
-//! were not running before the launch are closed; Steam is left alone (it is the hub, and
-//! restarting it per game is slow).
+//! Closing the store clients a game launch pulled up (the Rockstar launcher behind GTA V,
+//! Steam and Ubisoft Connect behind UNO) some time after the game exits, so they do not keep
+//! using memory. While the game runs it needs them: they are only minimised. Clients that
+//! were running before the launch are left alone.
 
 use sofa_core::library::Source;
 use windows::Win32::Foundation::CloseHandle;
@@ -21,6 +21,7 @@ fn client_dirs(source: Source) -> &'static [&'static str] {
             r"\rockstar games\launcher\",
             r"\rockstar games\social club\",
         ],
+        Source::Steam => &[r"\steam.exe"],
         Source::Epic => &[r"\epic games\launcher\"],
         Source::Gog => &[r"\gog galaxy\"],
         Source::Ea => &[r"\electronic arts\ea desktop\"],
@@ -36,12 +37,20 @@ fn client_dirs(source: Source) -> &'static [&'static str] {
     }
 }
 
+/// The stores with a client to close.
+const CLIENTS: [Source; 7] = [
+    Source::Steam,
+    Source::Epic,
+    Source::Gog,
+    Source::Rockstar,
+    Source::Ea,
+    Source::Ubisoft,
+    Source::Battlenet,
+];
+
 /// Pids of `source`'s client processes that sofa can see.
 fn client_pids(source: Source) -> Vec<u32> {
     let dirs = client_dirs(source);
-    if dirs.is_empty() {
-        return Vec::new();
-    }
     processes()
         .into_iter()
         .filter(|(_, path)| is_client(dirs, path))
@@ -54,14 +63,64 @@ fn is_client(dirs: &[&str], path: &str) -> bool {
     dirs.iter().any(|d| path.contains(d))
 }
 
-/// The store to clean up after this launch: `source`'s client if it is not running yet.
-pub fn to_close_after(source: Source) -> Option<Source> {
-    (!client_dirs(source).is_empty() && client_pids(source).is_empty()).then_some(source)
+/// The stores whose client is not running now. Asked before a launch: the ones that run after
+/// the game were started by it (a Steam game can start Ubisoft Connect too).
+pub fn not_running() -> Vec<Source> {
+    let running = processes();
+    (CLIENTS.into_iter())
+        .filter(|&s| !running.iter().any(|(_, p)| is_client(client_dirs(s), p)))
+        .collect()
+}
+
+/// Minimise the windows of these stores' clients, left open behind a game.
+pub fn minimize_clients(sources: &[Source]) {
+    for window in crate::foreground::app_windows(|exe| {
+        sources.iter().any(|&s| is_client(client_dirs(s), exe))
+    }) {
+        crate::foreground::minimize(window);
+    }
+}
+
+/// Close these stores' clients, as far as they run.
+pub fn close_clients(sources: &[Source]) {
+    for &source in sources {
+        if source == Source::Steam {
+            close_steam();
+        } else {
+            close_client(source);
+        }
+    }
+}
+
+/// Ask Steam to exit, unless it is in use: a window is open (sofa starts it without one), or
+/// a game of its runs.
+fn close_steam() {
+    let running = processes();
+    let dirs = client_dirs(Source::Steam);
+    let Some((_, exe)) = running.iter().find(|(_, p)| is_client(dirs, p)) else {
+        return;
+    };
+    let in_use = (running.iter()).any(|(_, p)| p.to_lowercase().contains(r"\steamapps\common\"))
+        || !crate::foreground::app_windows(|p| {
+            is_client(dirs, p) || p.to_lowercase().ends_with(r"\steamwebhelper.exe")
+        })
+        .is_empty();
+    if in_use {
+        tracing::info!("Steam is in use; left open");
+        return;
+    }
+    match std::process::Command::new(exe).arg("-shutdown").spawn() {
+        Ok(_) => tracing::info!("asked Steam to exit"),
+        Err(e) => tracing::warn!("asking Steam to exit: {e}"),
+    }
 }
 
 /// End `source`'s client processes. Ones sofa may not touch (services, elevated) are skipped.
-pub fn close_client(source: Source) {
+fn close_client(source: Source) {
     let pids = client_pids(source);
+    if pids.is_empty() {
+        return;
+    }
     let mut closed = 0;
     for pid in &pids {
         // SAFETY: terminate-only handle, closed right after use.
@@ -140,7 +199,15 @@ mod tests {
             ubisoft,
             &format!(r"{launcher}\games\Far Cry 5\bin\FarCry5.exe")
         ));
-        assert!(client_dirs(Source::Steam).is_empty());
-        assert_eq!(to_close_after(Source::Steam), None);
+        let steam = client_dirs(Source::Steam);
+        assert!(is_client(steam, r"C:\Program Files (x86)\Steam\steam.exe"));
+        assert!(!is_client(
+            steam,
+            r"D:\SteamLibrary\steamapps\common\Uno\UNO.exe"
+        ));
+        assert!(
+            CLIENTS.iter().all(|&s| !client_dirs(s).is_empty()),
+            "an empty list would match nothing"
+        );
     }
 }

@@ -54,6 +54,13 @@ pub const GAME_GONE: Duration = Duration::from_secs(5);
 /// back, at most [`SHOW_RETRIES`] times so it never fights the user for long.
 pub const SHOW_GUARD: Duration = Duration::from_secs(2);
 pub const SHOW_RETRIES: u8 = 3;
+/// After Resume or Close game the pad must have been released this long before the game gets
+/// the front, or the press counts there too; a button kept down longer than the limit does.
+const RELEASED: Duration = Duration::from_millis(50);
+const RELEASE_LIMIT: Duration = Duration::from_secs(3);
+/// How long after a game the store clients it started are closed: they upload its saves
+/// first, and the next game may need them again.
+const CLIENTS_LINGER: Duration = Duration::from_secs(60);
 /// First update check after start (the network may not be up at sign-in), then how often.
 const UPDATE_FIRST: Duration = Duration::from_secs(120);
 const UPDATE_EVERY: Duration = Duration::from_secs(24 * 3600);
@@ -187,6 +194,8 @@ pub enum Action {
     /// Bring up the launcher with the Guide overlay over the running game.
     ShowOverlay,
     /// Ask the running game to close.
+    /// Back to the running game.
+    Resume,
     CloseGame,
     /// Tell the shell the update state.
     SendUpdate,
@@ -364,6 +373,7 @@ fn decide_shell(msg: &ToAgent) -> Vec<Action> {
         }],
         ToAgent::OpenLauncher { launcher } => vec![Action::OpenLauncher(*launcher)],
         ToAgent::Hidden | ToAgent::Ready => vec![],
+        ToAgent::Resume => vec![Action::Resume],
         ToAgent::CloseGame => vec![Action::CloseGame],
         ToAgent::Power { action } => vec![Action::Power(*action)],
         ToAgent::SetPowerMode { mode } => vec![Action::SetPowerMode(*mode)],
@@ -733,8 +743,11 @@ pub struct Dispatcher {
     /// Title of the game `session` follows (shown in the overlay).
     /// The library id of the game the current session launched.
     session_game: Option<String>,
-    /// Store client the last launch started (not running before); closed when the game exits.
-    close_after_game: Option<sofa_core::library::Source>,
+    /// Store clients that were not running before the launch: if they run after the game,
+    /// it started them, and they are closed.
+    close_after_game: Vec<sofa_core::library::Source>,
+    /// When to close them ([`CLIENTS_LINGER`] after the game).
+    close_clients_at: Option<Instant>,
     /// Since when the launcher was shown, and re-shows left ([`SHOW_GUARD`]).
     show_guard: Option<(Instant, u8)>,
     shell: ShellProc,
@@ -742,12 +755,18 @@ pub struct Dispatcher {
     /// The shell was closed to free memory for this game session (once per session: a shell
     /// started again by Guide stays until the game ends).
     shell_freed: bool,
+    /// The menu's choice (close the game, or back to it) that waits for the pad's buttons.
+    leaving: Option<Leaving>,
+    /// This session's game minimises when the Guide menu takes the front.
+    minimizes: bool,
     /// Show the shell once it says hello; `true`: with the Guide overlay.
     reveal: Option<bool>,
     /// A game that ended with no shell connected: the next one puts its disc back.
     returned: Option<String>,
     /// Dark screen while the launcher starts again after a game.
     cover: Option<crate::cover::Cover>,
+    /// The same while the Guide menu's shell starts, if the game minimises meanwhile.
+    menu_cover: Option<crate::cover::Cover>,
     /// The game window `cover` waits for.
     covered: isize,
     /// A newer release found by the last update check.
@@ -814,14 +833,18 @@ impl Dispatcher {
             session: None,
             client: None,
             session_game: None,
-            close_after_game: None,
+            close_after_game: Vec::new(),
+            close_clients_at: None,
             show_guard: None,
             shell,
             shell_connected: false,
             shell_freed: false,
+            leaving: None,
+            minimizes: false,
             reveal: None,
             returned: None,
             cover: None,
+            menu_cover: None,
             covered: 0,
             update: None,
             update_busy: false,
@@ -870,7 +893,11 @@ impl Dispatcher {
                     if self.handle(event).is_break() {
                         break;
                     }
+                    self.check_leaving();
                     self.refresh_input_mode();
+                }
+                _ = tokio::time::sleep(Duration::from_millis(10)), if self.leaving.is_some() => {
+                    self.check_leaving();
                 }
                 _ = tick.tick() => {
                     if self.check_update().is_break() {
@@ -879,6 +906,7 @@ impl Dispatcher {
                     self.check_show_guard();
                     self.check_session();
                     self.check_client();
+                    self.check_leftover_clients();
                     self.refresh_input_mode();
                 }
             }
@@ -981,6 +1009,7 @@ impl Dispatcher {
                 ToAgent::OpenLauncher { launcher } => {
                     tracing::info!(?launcher, "launcher requested");
                 }
+                ToAgent::Resume => tracing::info!("back to the game requested"),
                 ToAgent::CloseGame => tracing::info!("close game requested"),
                 ToAgent::Power { action } => tracing::info!(?action, "power requested"),
                 ToAgent::SetPowerMode { mode } => tracing::info!(?mode, "power mode requested"),
@@ -1222,6 +1251,7 @@ impl Dispatcher {
                 .and_then(|id| self.library.title_of(id)),
             power_mode: overlay::power_mode(),
             disc: self.session_game.clone(),
+            minimized: self.minimizes,
         });
     }
 
@@ -1420,19 +1450,14 @@ impl Dispatcher {
             self.hand_off(game_id, "install", result, dialog);
             return;
         }
-        // Checked before the launch, while the store client is not up yet. A client left
-        // over from the previous game is closed first, unless this game needs it too; then
-        // it stays ours to close (a relaunch finds it running but sofa still started it).
-        let source = self.library.source_of(game_id);
-        let prev = self.close_after_game.take();
-        if let Some(p) = prev
-            && Some(p) != source
-        {
-            cleanup::close_client(p);
+        // Checked before the launch, while the store clients are not up yet. One still there
+        // from the previous game stays ours to close (this game may need it too).
+        for source in cleanup::not_running() {
+            if !self.close_after_game.contains(&source) {
+                self.close_after_game.push(source);
+            }
         }
-        self.close_after_game = prev
-            .filter(|&p| Some(p) == source)
-            .or_else(|| source.and_then(cleanup::to_close_after));
+        self.close_clients_at = None;
         // Plugged in (and the real pad hidden) before the game starts: HidHide only blocks
         // opens made after it, and the game opens its controllers early.
         if self.library.wants_virtual_pad(game_id)
@@ -1456,6 +1481,8 @@ impl Dispatcher {
         self.session = Some(GameSession::new(Instant::now()));
         self.client = None;
         self.shell_freed = false;
+        self.minimizes = false;
+        self.leaving = None;
         self.returned = None;
         self.session_game = Some(game_id.to_owned());
         self.show_guard = None;
@@ -1506,6 +1533,8 @@ impl Dispatcher {
         match result {
             Ok(()) => {
                 self.client = dialog.filter(|_| self.session.is_none());
+                // It may have a download to do now.
+                self.close_after_game.clear();
                 tracing::info!(game_id, what, "handed to the store");
                 foreground::unpark_cursor();
                 let _ = self.perform(Action::ToShell(ToShell::Hide));
@@ -1531,7 +1560,7 @@ impl Dispatcher {
                 self.client = Some(session);
                 self.show_guard = None;
                 // Opened by the user now (maybe to download): not sofa's to close anymore.
-                self.close_after_game = None;
+                self.close_after_game.clear();
             }
             Err(e) => tracing::error!(?launcher, "not opened: {e:#}"),
         }
@@ -1624,6 +1653,10 @@ impl Dispatcher {
         // The game's window shows the arrow until the game takes the mouse over.
         if !was_running && session.running {
             foreground::park_cursor();
+            // Clients that start later are the user's own.
+            let idle = cleanup::not_running();
+            self.close_after_game.retain(|s| !idle.contains(s));
+            cleanup::minimize_clients(&self.close_after_game);
         }
         self.session = Some(session);
         match step {
@@ -1667,12 +1700,12 @@ impl Dispatcher {
                         game: None,
                         power_mode: None,
                         disc: None,
+                        minimized: false,
                     });
                 }
-                if step == SessionStep::End
-                    && let Some(source) = self.close_after_game.take()
-                {
-                    cleanup::close_client(source);
+                self.menu_cover = None;
+                if step == SessionStep::End {
+                    self.close_clients_at = Some(Instant::now() + CLIENTS_LINGER);
                 }
                 // Without a game window seen: a game running from outside its folder may be
                 // in front; leave it be.
@@ -1752,21 +1785,88 @@ impl Dispatcher {
             tracing::info!("launcher back behind the game");
             let _ = self.perform(Action::ToShell(ToShell::Backdrop));
         }
+        // Right after the Guide menu came up: an exclusive full-screen game is minimised now, so
+        // the menu covers the desktop (from the start, the next time).
+        if self.session.is_some_and(|s| s.running)
+            && !self.minimizes
+            && self.show_guard.is_some()
+            && shell_focused
+            && !self.game_window_up(false)
+            && self.game_window_up(true)
+        {
+            tracing::info!("the game minimised behind the menu");
+            self.minimizes = true;
+            self.send_overlay();
+        }
+        if shell_focused {
+            self.menu_cover = None;
+        }
         let starting = self.session.is_some_and(|s| !s.running);
         foreground::set_taskbar_hidden(starting && self.shell_shown);
+    }
+
+    /// Wait for the pad's buttons, then leave the Guide menu for the game.
+    fn leave_menu(&mut self, close: bool) {
+        self.leaving = Some(Leaving {
+            close,
+            since: Instant::now(),
+            released: None,
+        });
+    }
+
+    fn check_leaving(&mut self) {
+        let held = (self.engines.input.as_ref()).is_some_and(|input| input.button_held());
+        let Some(leaving) = &mut self.leaving else {
+            return;
+        };
+        if !leaving.ready(Instant::now(), held) {
+            return;
+        }
+        let close = leaving.close;
+        self.leaving = None;
+        if !close {
+            let _ = self.perform(Action::ToShell(ToShell::Hide));
+            return;
+        }
+        // Some ask to confirm in their own window: not while minimised. The launcher stays
+        // shown behind the game, so the desktop never shows while it goes away.
+        self.front_game();
+        if self.shell_focused() {
+            self.shell_shown = false;
+            self.pipe.send(ToShell::Hide);
+        }
+        let game = sofa_input::top_window_where(|exe| self.game_dirs.contains(exe));
+        let asked = game.is_some_and(overlay::close_window);
+        tracing::info!(asked, "asked the game to close");
+    }
+
+    /// Close what the last game's launch started, once it had time to finish.
+    fn check_leftover_clients(&mut self) {
+        if self.close_clients_at.is_none_or(|at| Instant::now() < at) {
+            return;
+        }
+        self.close_clients_at = None;
+        let sources = std::mem::take(&mut self.close_after_game);
+        tokio::task::spawn_blocking(move || cleanup::close_clients(&sources));
     }
 
     /// Back to the running game after the launcher hid (Guide menu closed): the shell hands
     /// it the foreground itself, but when that fails the desktop or taskbar ends up in
     /// front, the pad turns into a mouse and the game gets no input.
-    fn front_game(&self) {
+    fn front_game(&mut self) {
+        self.menu_cover = None;
         let front = sofa_input::foreground_exe_path();
         if front.is_some_and(|exe| self.game_dirs.contains(&exe)) {
-            return;
-        }
-        if let Some(game) = sofa_input::top_window_where(|exe| self.game_dirs.contains(exe)) {
+            // Already there.
+        } else if let Some(game) = sofa_input::top_window_where(|exe| self.game_dirs.contains(exe))
+        {
             let fronted = foreground::activate(game);
             tracing::info!(fronted, "game back to the front after the launcher hid");
+        }
+        let steam = (self.session_game.as_deref())
+            .is_some_and(|id| self.library.source_of(id) == Some(Source::Steam));
+        if steam {
+            overlay::close_steam_overlay(foreground::foreground_window());
         }
     }
 
@@ -1803,8 +1903,13 @@ impl Dispatcher {
                 self.pipe.send(ToShell::Show);
             }
             Action::ToShell(ToShell::Hide) => {
+                let menu = self.shell_shown && self.session.is_some_and(|s| s.running);
                 self.shell_shown = false;
                 self.pipe.send(ToShell::Hide);
+                // The menu was closed: the shell only hides, the game may be minimised.
+                if menu {
+                    self.front_game();
+                }
             }
             Action::ToShell(ToShell::Backdrop) => {
                 self.shell_shown = true;
@@ -1813,6 +1918,10 @@ impl Dispatcher {
             Action::ToShell(msg) => self.pipe.send(msg),
             Action::StopShell => self.stop_shell(),
             Action::ShowOverlay if !self.shell_connected => {
+                // Steam answers Guide too and takes the front: the game may minimise long
+                // before the menu is up.
+                self.menu_cover = sofa_input::top_window_where(|exe| self.game_dirs.contains(exe))
+                    .map(|w| crate::cover::Cover::watch_minimize(w.0 as isize));
                 // Started hidden, or the library would flash over the game.
                 match self.shell.start(true) {
                     Ok(()) => self.reveal = Some(true),
@@ -1824,11 +1933,8 @@ impl Dispatcher {
                 return self.perform(Action::ToShell(ToShell::Show));
             }
             Action::OpenLauncher(launcher) => self.open_launcher(launcher),
-            Action::CloseGame => {
-                let game = sofa_input::top_window_where(|exe| self.game_dirs.contains(exe));
-                let asked = game.is_some_and(overlay::close_window);
-                tracing::info!(asked, "asked the game to close");
-            }
+            Action::Resume => self.leave_menu(false),
+            Action::CloseGame => self.leave_menu(true),
             Action::SetPowerMode(mode) => {
                 match overlay::set_power_mode(mode) {
                     Ok(()) => tracing::info!(?mode, "power mode set"),
@@ -1947,6 +2053,7 @@ impl Dispatcher {
                         game: None,
                         power_mode: None,
                         disc: Some(id),
+                        minimized: false,
                     });
                 }
                 if let Some(overlay) = self.reveal.take() {
@@ -2252,6 +2359,25 @@ impl Dispatcher {
     }
 }
 
+/// See [`Dispatcher::leave_menu`].
+#[derive(Debug)]
+struct Leaving {
+    close: bool,
+    since: Instant,
+    released: Option<Instant>,
+}
+
+impl Leaving {
+    fn ready(&mut self, now: Instant, held: bool) -> bool {
+        if held {
+            self.released = None;
+        } else {
+            self.released.get_or_insert(now);
+        }
+        self.released.is_some_and(|r| now - r >= RELEASED) || now - self.since >= RELEASE_LIMIT
+    }
+}
+
 /// Follow the dialog Steam is about to show for a game of `source`; call before asking for it.
 fn steam_dialog(source: Source) -> Option<client::ClientSession> {
     (source == Source::Steam)
@@ -2346,6 +2472,26 @@ mod tests {
     }
 
     #[test]
+    fn leaving_the_menu_waits_for_the_buttons() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let leaving = || Leaving {
+            close: false,
+            since: start,
+            released: None,
+        };
+        let mut l = leaving();
+        assert!(!l.ready(at(0), true));
+        assert!(!l.ready(at(200), false), "just released");
+        assert!(!l.ready(at(210), true), "pressed again");
+        assert!(!l.ready(at(300), false));
+        assert!(l.ready(at(350), false));
+        let mut l = leaving();
+        assert!(!l.ready(at(2900), true));
+        assert!(l.ready(at(3000), true), "a stuck button");
+    }
+
+    #[test]
     fn guide_depends_on_mode() {
         let guide = AgentEvent::Input(InputEvent::Guide);
         assert_eq!(decide(&guide, FULL_IDLE), vec![Action::StartShell]);
@@ -2386,6 +2532,7 @@ mod tests {
     #[test]
     fn overlay_commands() {
         let cases = [
+            (ToAgent::Resume, Action::Resume),
             (ToAgent::CloseGame, Action::CloseGame),
             (
                 ToAgent::Power {

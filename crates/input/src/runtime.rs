@@ -2,7 +2,7 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -48,6 +48,7 @@ enum Control {
 pub struct InputHandle {
     tx: mpsc::Sender<Control>,
     mode: Arc<AtomicU8>,
+    held: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -61,6 +62,11 @@ impl InputHandle {
     /// The last mode set.
     pub fn mode(&self) -> Mode {
         mode_from_u8(self.mode.load(Ordering::Relaxed))
+    }
+
+    /// Whether a button is down on any pad.
+    pub fn button_held(&self) -> bool {
+        self.held.load(Ordering::Relaxed)
     }
 
     /// Plug in (`true`) or unplug the virtual Xbox pad. Skipped while a real Xbox pad is
@@ -114,13 +120,16 @@ pub fn spawn(
 ) -> Result<InputHandle, InputError> {
     let (tx, rx) = mpsc::channel();
     let (init_tx, init_rx) = mpsc::sync_channel(1);
+    let held = Arc::new(AtomicBool::new(false));
+    let held_in = held.clone();
     let thread = std::thread::Builder::new()
         .name("sofa-input".into())
-        .spawn(move || run(settings, on_event, rx, init_tx))?;
+        .spawn(move || run(settings, on_event, rx, init_tx, &held_in))?;
     match init_rx.recv() {
         Ok(Ok(())) => Ok(InputHandle {
             tx,
             mode: Arc::new(AtomicU8::new(mode_to_u8(Mode::default()))),
+            held,
             thread: Some(thread),
         }),
         Ok(Err(e)) => {
@@ -139,6 +148,7 @@ fn run(
     on_event: impl Fn(InputEvent),
     rx: Receiver<Control>,
     init_tx: SyncSender<Result<(), InputError>>,
+    held: &AtomicBool,
 ) {
     // COM first (MTA), so SDL's own CoInitialize joins our apartment; dropped last.
     let _com = ComGuard::new();
@@ -198,6 +208,7 @@ fn run(
             let dt = (now - last).as_secs_f32();
             last = now;
             let merged = pads.merged();
+            held.store(!merged.buttons.is_empty(), Ordering::Relaxed);
             if in_use(&merged) {
                 last_input = now;
             }

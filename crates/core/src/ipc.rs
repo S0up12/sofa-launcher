@@ -158,6 +158,9 @@ pub enum ToShell {
         /// Id of the game whose disc is out, for a shell started again mid-game. With
         /// `game: None` that game just ended: the disc goes back in.
         disc: Option<String>,
+        /// The game minimised itself behind the menu, which then covers the desktop.
+        #[serde(default)]
+        minimized: bool,
     },
     /// The whole library in library order, hidden games flagged with `hidden` (the shell
     /// leaves them out unless the user asks to see them); the shell sorts. Sent after the
@@ -292,6 +295,8 @@ pub enum ToAgent {
     OpenLauncher {
         launcher: Launcher,
     },
+    /// Back to the running game (overlay), once the button that asked is released.
+    Resume,
     /// Ask the running game to close (overlay).
     CloseGame,
     Power {
@@ -526,6 +531,7 @@ mod tests {
                 r#"{"type":"unhide","game_id":"epic:x"}"#,
             ),
             (ToAgent::Hidden, r#"{"type":"hidden"}"#),
+            (ToAgent::Resume, r#"{"type":"resume"}"#),
             (ToAgent::CloseGame, r#"{"type":"close_game"}"#),
             (
                 ToAgent::Power {
@@ -663,11 +669,12 @@ mod tests {
             game: Some("Portal 2".into()),
             power_mode: Some(PowerMode::Balanced),
             disc: None,
+            minimized: false,
         })
         .unwrap();
         assert_eq!(
             line,
-            "{\"type\":\"overlay\",\"game\":\"Portal 2\",\"power_mode\":\"balanced\",\"disc\":null}\n"
+            "{\"type\":\"overlay\",\"game\":\"Portal 2\",\"power_mode\":\"balanced\",\"disc\":null,\"minimized\":false}\n"
         );
     }
 

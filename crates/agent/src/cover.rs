@@ -16,11 +16,11 @@ use windows::Win32::Graphics::Gdi::{CreateSolidBrush, UpdateWindow};
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, EVENT_OBJECT_DESTROY,
-    EVENT_OBJECT_HIDE, GetSystemMetrics, GetWindowThreadProcessId, HWND_TOPMOST, LWA_ALPHA, MSG,
-    MsgWaitForMultipleObjects, OBJID_WINDOW, PM_REMOVE, PeekMessageW, QS_ALLINPUT, RegisterClassW,
-    SM_CXSCREEN, SM_CYSCREEN, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
-    SetLayeredWindowAttributes, SetWindowPos, WINEVENT_OUTOFCONTEXT, WNDCLASSW, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    EVENT_OBJECT_HIDE, GetSystemMetrics, GetWindowThreadProcessId, HWND_TOPMOST, IsIconic,
+    LWA_ALPHA, MSG, MsgWaitForMultipleObjects, OBJID_WINDOW, PM_REMOVE, PeekMessageW, QS_ALLINPUT,
+    RegisterClassW, SM_CXSCREEN, SM_CYSCREEN, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_SHOWWINDOW, SetLayeredWindowAttributes, SetWindowPos, WINEVENT_OUTOFCONTEXT, WNDCLASSW,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::{PCWSTR, w};
 
@@ -47,12 +47,18 @@ pub struct Cover(Arc<Flags>);
 impl Cover {
     /// Cover the screen now.
     pub fn show() -> Self {
-        Self::spawn(None)
+        Self::spawn(None, false)
     }
 
     /// Cover the screen as soon as the window `game` (an `HWND`) is hidden or destroyed.
     pub fn watch(game: isize) -> Self {
-        Self::spawn(Some(game))
+        Self::spawn(Some(game), false)
+    }
+
+    /// Cover the screen as soon as `game` is minimised or gone, checked often: only for the
+    /// moment the Guide menu takes to come up.
+    pub fn watch_minimize(game: isize) -> Self {
+        Self::spawn(Some(game), true)
     }
 
     /// It is on screen (false once it starts to fade).
@@ -60,12 +66,12 @@ impl Cover {
         self.0.up.load(Ordering::Relaxed)
     }
 
-    fn spawn(game: Option<isize>) -> Self {
+    fn spawn(game: Option<isize>, minimize: bool) -> Self {
         let flags = Arc::new(Flags::default());
         flags.up.store(game.is_none(), Ordering::Relaxed);
         let theirs = flags.clone();
         std::thread::spawn(move || {
-            if let Err(e) = run(game, &theirs) {
+            if let Err(e) = run(game, minimize, &theirs) {
                 tracing::warn!("cover screen: {e}");
             }
         });
@@ -116,8 +122,8 @@ fn pump(wait_ms: u32) {
     }
 }
 
-/// Wait hidden until the window `game` goes. False: lifted first, or it cannot be watched.
-fn wait_for(game: isize, flags: &Flags) -> bool {
+/// Wait hidden until the window `game` goes (or, with `minimize`, is minimised). False: lifted first, or it cannot be watched.
+fn wait_for(game: isize, minimize: bool, flags: &Flags) -> bool {
     WATCHED.set(game);
     // SAFETY: an out-of-context hook on the window's process, removed on this thread below;
     // the callback only touches this thread's cells.
@@ -142,7 +148,11 @@ fn wait_for(game: isize, flags: &Flags) -> bool {
             return false;
         }
         while !GONE.get() && !flags.lift.load(Ordering::Relaxed) {
-            pump(IDLE_MS);
+            if minimize && IsIconic(HWND(game as *mut _)).as_bool() {
+                GONE.set(true);
+                break;
+            }
+            pump(if minimize { FRAME_MS } else { IDLE_MS });
         }
         let _ = UnhookWinEvent(hook);
     }
@@ -185,7 +195,7 @@ fn raise(hwnd: HWND) {
     }
 }
 
-fn run(game: Option<isize>, flags: &Flags) -> windows::core::Result<()> {
+fn run(game: Option<isize>, minimize: bool, flags: &Flags) -> windows::core::Result<()> {
     // SAFETY: a window created, pumped and destroyed on this thread only; the class strings
     // are static and the brush lives as long as the process-wide class that owns it.
     unsafe {
@@ -220,7 +230,7 @@ fn run(game: Option<isize>, flags: &Flags) -> windows::core::Result<()> {
         set_dwm(hwnd, DWMWA_CLOAK, true);
         raise(hwnd);
         let _ = UpdateWindow(hwnd);
-        if game.is_some_and(|game| !wait_for(game, flags)) {
+        if game.is_some_and(|game| !wait_for(game, minimize, flags)) {
             return DestroyWindow(hwnd);
         }
         set_dwm(hwnd, DWMWA_CLOAK, false);

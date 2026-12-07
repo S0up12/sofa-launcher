@@ -109,6 +109,7 @@ pub struct OverlaySnapshot {
     pub game: Option<String>,
     pub power_mode: serde_json::Value,
     pub disc: Option<String>,
+    pub minimized: bool,
 }
 
 #[derive(Default)]
@@ -174,6 +175,7 @@ impl LibraryCache {
         game: Option<String>,
         power_mode: serde_json::Value,
         disc: Option<String>,
+        minimized: bool,
     ) -> OverlaySnapshot {
         let mut c = self.0.lock().unwrap_or_else(|e| e.into_inner());
         c.seq += 1;
@@ -182,6 +184,7 @@ impl LibraryCache {
             game,
             power_mode,
             disc,
+            minimized,
         };
         c.overlay.clone()
     }
@@ -413,13 +416,17 @@ fn handle(app: &AppHandle, msg: ToShell) {
             game,
             power_mode,
             disc,
+            minimized,
         } => {
             if game.is_some() {
                 MENU_UNPAINTED.store(true, Ordering::SeqCst);
             }
-            let payload =
-                app.state::<LibraryCache>()
-                    .set_overlay(game, serde_json::json!(power_mode), disc);
+            let payload = app.state::<LibraryCache>().set_overlay(
+                game,
+                serde_json::json!(power_mode),
+                disc,
+                minimized,
+            );
             if let Err(e) = app.emit(OVERLAY_EVENT, payload) {
                 eprintln!("sofa-shell: emit overlay: {e}");
             }
@@ -489,6 +496,8 @@ fn emit_scanning(app: &AppHandle, active: bool) {
 
 /// The Guide menu was sent but the front-end has not drawn it yet.
 static MENU_UNPAINTED: AtomicBool = AtomicBool::new(false);
+/// How long the Guide menu stays above everything (the agent's `SHOW_GUARD`).
+const MENU_ON_TOP: std::time::Duration = std::time::Duration::from_secs(2);
 /// A show waits for the menu to be drawn.
 static SHOW_WAITING: AtomicBool = AtomicBool::new(false);
 /// Longest wait for the menu's first frame.
@@ -526,6 +535,15 @@ pub fn show(app: &AppHandle) {
     let _ = window.set_focus();
     // Raw pointers are not Send; the handle is only an id. Runs after the queued show.
     let raw = hwnd.0 as isize;
+    // Steam answers the same Guide press and puts its own window in front: for a moment the
+    // menu stays above that.
+    if app.state::<LibraryCache>().overlay().game.is_some() {
+        focus::set_topmost(hwnd, true);
+        std::thread::spawn(move || {
+            std::thread::sleep(MENU_ON_TOP);
+            focus::set_topmost(HWND(raw as *mut std::ffi::c_void), false);
+        });
+    }
     let result = app.run_on_main_thread(move || {
         if !focus::force_foreground(HWND(raw as *mut std::ffi::c_void)) {
             eprintln!("sofa-shell: could not take the foreground");

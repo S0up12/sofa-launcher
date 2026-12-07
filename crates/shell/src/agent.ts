@@ -618,10 +618,11 @@ export function artUrl(path: string | undefined): string | undefined {
 
 export type PowerMode = "efficiency" | "balanced" | "performance";
 /** `game` is the running game (`null`: it is gone, close the overlay). */
-export type Overlay = { game: string | null; power_mode: PowerMode | null; disc?: string | null };
+export type Overlay = { game: string | null; power_mode: PowerMode | null; disc?: string | null; minimized?: boolean };
 export type PowerAction = "sleep" | "restart" | "shut_down";
 export type AgentCommand =
   | { type: "open_launcher"; launcher: Launcher }
+  | { type: "resume" }
   | { type: "close_game" }
   | { type: "ready" }
   | { type: "export_diagnostics" }

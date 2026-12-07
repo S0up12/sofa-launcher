@@ -9,9 +9,10 @@ use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows::Win32::UI::WindowsAndMessaging::{
     ASFW_ANY, AllowSetForegroundWindow, BringWindowToTop, EnumWindows, FindWindowExW, GWL_EXSTYLE,
     GetClassNameW, GetDesktopWindow, GetForegroundWindow, GetShellWindow, GetWindowLongW,
-    GetWindowRect, GetWindowThreadProcessId, IsGUIThread, IsIconic, IsWindowVisible, SW_HIDE,
-    SW_MINIMIZE, SW_RESTORE, SW_SHOWNA, SetForegroundWindow, ShowWindow, ShowWindowAsync,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+    GetWindowRect, GetWindowThreadProcessId, IsGUIThread, IsHungAppWindow, IsIconic,
+    IsWindowVisible, SW_HIDE, SW_MINIMIZE, SW_RESTORE, SW_SHOWMINNOACTIVE, SW_SHOWNA,
+    SetForegroundWindow, ShowWindow, ShowWindowAsync, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TRANSPARENT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetCursorPos, GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN, SetCursorPos,
@@ -217,7 +218,8 @@ pub fn activate(hwnd: HWND) -> bool {
     unsafe {
         // AttachThreadInput needs this thread to have a message queue.
         let _ = IsGUIThread(true);
-        if IsIconic(hwnd).as_bool() {
+        // Restoring waits for the window's own thread: never for a game that hangs.
+        if IsIconic(hwnd).as_bool() && !IsHungAppWindow(hwnd).as_bool() {
             let _ = ShowWindow(hwnd, SW_RESTORE);
         }
         let fg_thread = GetWindowThreadProcessId(GetForegroundWindow(), None);
@@ -232,6 +234,12 @@ pub fn activate(hwnd: HWND) -> bool {
         }
         GetForegroundWindow() == hwnd
     }
+}
+
+/// Minimise a window from [`app_windows`], without waiting for it.
+pub fn minimize(window: isize) {
+    // SAFETY: plain call on a handle that may be stale (it then fails).
+    let _ = unsafe { ShowWindowAsync(HWND(window as *mut _), SW_SHOWMINNOACTIVE) };
 }
 
 /// [`activate`] for a window from [`app_windows`].

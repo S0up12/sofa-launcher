@@ -1,5 +1,10 @@
 //! What the Guide overlay does to the system: close the game, read and set the Windows
-//! power mode, swap the display. Blocking Win32 calls, all quick.
+//! power mode, swap the display (blocking Win32 calls, all quick), and close Steam's own
+//! overlay, which answers the same button.
+
+use std::io::{Read, Seek, SeekFrom};
+use std::path::Path;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, bail};
 use sofa_core::ipc::PowerMode;
@@ -16,6 +21,77 @@ use windows::core::GUID;
 pub fn close_window(hwnd: HWND) -> bool {
     // SAFETY: posting a message to a window handle; a stale handle only fails.
     unsafe { PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)) }.is_ok()
+}
+
+/// How long after going back to the game Steam's overlay may still come up.
+const STEAM_OVERLAY_WAIT: Duration = Duration::from_secs(4);
+const STEAM_OVERLAY_TRIES: u8 = 3;
+
+/// Steam opens its overlay on the Guide button too, and shows it once the game is back in
+/// front: close it with its own shortcut. Steam writes to a log when it shows and hides the
+/// overlay; without a line saying it is open, nothing is pressed. `game` is the window in
+/// front (an `HWND`); nothing is pressed while another one is.
+pub fn close_steam_overlay(game: isize) {
+    let Some(root) = sofa_core::library::steam::find_root() else {
+        return;
+    };
+    std::thread::spawn(move || {
+        let shortcut = sofa_core::library::steam::overlay_shortcut(&root);
+        let shortcut = shortcut.as_deref().unwrap_or("Shift\tKEY_TAB");
+        let Some(keys) = steam_keys(shortcut) else {
+            tracing::warn!(shortcut, "no key sofa knows to close Steam's overlay");
+            return;
+        };
+        let log = root.join("logs").join("gameoverlay_renderer.txt");
+        let start = Instant::now();
+        let mut tries = 0;
+        while start.elapsed() < STEAM_OVERLAY_WAIT && tries < STEAM_OVERLAY_TRIES {
+            std::thread::sleep(Duration::from_millis(100));
+            if crate::foreground::foreground_window() != game {
+                continue;
+            }
+            if !steam_overlay_open(&log) {
+                if tries > 0 {
+                    return;
+                }
+                continue;
+            }
+            tries += 1;
+            match sofa_input::hold_keys(&keys) {
+                Ok(()) => tracing::info!(tries, "closing Steam's overlay"),
+                Err(e) => tracing::warn!("closing Steam's overlay: {e}"),
+            }
+            // Its answer, or the next press opens it again.
+            std::thread::sleep(Duration::from_millis(700));
+        }
+    });
+}
+
+/// Virtual keys of a shortcut as Steam writes it: `Shift<tab>KEY_TAB`.
+fn steam_keys(shortcut: &str) -> Option<Vec<u16>> {
+    let names: Vec<String> = (shortcut.split_whitespace())
+        .map(|k| k.trim_start_matches("KEY_").replace("PAD_", "Numpad"))
+        .collect();
+    sofa_input::keys::parse_chord(&names.join("+")).ok()
+}
+
+fn steam_overlay_open(log: &Path) -> bool {
+    /// The end of the log is enough: both lines come with few others.
+    const TAIL: u64 = 64 * 1024;
+    let read = || -> std::io::Result<Vec<u8>> {
+        let mut file = std::fs::File::open(log)?;
+        let len = file.metadata()?.len();
+        file.seek(SeekFrom::Start(len.saturating_sub(TAIL)))?;
+        let mut tail = Vec::new();
+        file.read_to_end(&mut tail)?;
+        Ok(tail)
+    };
+    read().is_ok_and(|tail| last_says_open(&String::from_utf8_lossy(&tail)))
+}
+
+/// Whether the last show/hide line of Steam's overlay log is a show.
+fn last_says_open(log: &str) -> bool {
+    log.rfind("Showing overlay") > log.rfind("Hiding overlay")
 }
 
 // The power-mode slider's overlay schemes. Not in the SDK headers; the calls Settings uses
@@ -106,6 +182,32 @@ fn current_topology() -> anyhow::Result<DISPLAYCONFIG_TOPOLOGY_ID> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn steam_overlay_state_from_its_log() {
+        let shown = "19:57:22 - Showing overlay and saving cursor show count: -2
+";
+        let hidden = "19:57:30 - Hiding overlay and restoring cursor show count: -2
+";
+        assert!(!last_says_open(""));
+        assert!(last_says_open(shown));
+        assert!(!last_says_open(&format!("{shown}{hidden}")));
+        assert!(last_says_open(&format!(
+            "{shown}{hidden}{shown}other
+"
+        )));
+    }
+
+    #[test]
+    fn steam_shortcuts() {
+        let keys = |s: &str| sofa_input::keys::parse_chord(s).ok();
+        assert_eq!(steam_keys("Shift\tKEY_TAB"), keys("Shift+Tab"));
+        assert_eq!(steam_keys("CTRL\tShift\tKEY_F10"), keys("Ctrl+Shift+F10"));
+        assert_eq!(steam_keys("ALT\tKEY_PAD_5"), keys("Alt+Numpad5"));
+        assert!(steam_keys("KEY_BACKQUOTE").is_some());
+        assert_eq!(steam_keys("KEY_NONE"), None, "switched off");
+        assert_eq!(steam_keys(""), None);
+    }
 
     /// Reads only; never changes the mode or the displays.
     #[test]

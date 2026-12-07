@@ -142,6 +142,26 @@ fn local_stats(root: &Path) -> HashMap<u32, (u64, u64)> {
     stats
 }
 
+/// The shortcut of Steam's overlay as Steam writes it (`Shift<tab>KEY_TAB`), from the account
+/// used last. `None` if it was never changed.
+pub fn overlay_shortcut(root: &Path) -> Option<String> {
+    let path = std::fs::read_dir(root.join("userdata"))
+        .ok()?
+        .flatten()
+        .map(|user| user.path().join("config").join("localconfig.vdf"))
+        .filter_map(|p| Some((p.metadata().ok()?.modified().ok()?, p)))
+        .max()?
+        .1;
+    parse_overlay_shortcut(&std::fs::read_to_string(path).ok()?)
+}
+
+/// `UserLocalConfigStore > system > InGameOverlayShortcutKey` from a `localconfig.vdf`.
+pub fn parse_overlay_shortcut(text: &str) -> Option<String> {
+    let vdf = keyvalues_parser::parse(text).ok()?;
+    let system = get_obj(vdf.value.get_obj()?, "system")?;
+    get_str(system, "InGameOverlayShortcutKey").map(str::to_owned)
+}
+
 /// `UserLocalConfigStore > Software > Valve > Steam > apps > <appid> > Playtime / LastPlayed`
 /// from a `localconfig.vdf`. Apps without either value are left out.
 pub fn parse_local_stats(text: &str) -> Result<HashMap<u32, (u64, u64)>, ScanError> {

@@ -20,9 +20,9 @@ use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_MOUSE, SendInput};
 use windows::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, GetForegroundWindow, GetShellWindow, GetWindowThreadProcessId, IsIconic,
-    IsWindow, IsWindowVisible, SW_RESTORE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
-    SetForegroundWindow, SetWindowPos, ShowWindow,
+    BringWindowToTop, GetForegroundWindow, GetShellWindow, GetWindowThreadProcessId,
+    HWND_NOTOPMOST, HWND_TOPMOST, IsIconic, IsWindow, IsWindowVisible, SW_RESTORE, SWP_NOACTIVATE,
+    SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowPos, ShowWindow,
 };
 
 /// The window that was in front when the launcher took the foreground (0 = none).
@@ -80,6 +80,7 @@ pub fn remember_foreground(own: HWND) {
 /// taskbar ends up in front of a full-screen game.
 /// Not used when the agent hides the launcher to start a game: the game should get it.
 pub fn restore_previous(own: HWND) {
+    set_topmost(own, false);
     let previous = PREVIOUS.swap(0, Ordering::SeqCst);
     // SAFETY: plain Win32 queries/calls on handles that may be stale (they then fail).
     unsafe {
@@ -103,10 +104,21 @@ pub fn restore_previous(own: HWND) {
     }
 }
 
-/// Whether `own` is the foreground window.
-pub fn is_front(own: HWND) -> bool {
-    // SAFETY: plain query.
-    unsafe { GetForegroundWindow() == own }
+/// Keep `own` above every normal window, or stop that.
+pub fn set_topmost(own: HWND, on: bool) {
+    let after = if on { HWND_TOPMOST } else { HWND_NOTOPMOST };
+    // SAFETY: plain call on a handle that may be stale (it then fails).
+    let _ = unsafe {
+        SetWindowPos(
+            own,
+            Some(after),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        )
+    };
 }
 
 /// Show `own` directly below the foreground window, without activating it: the launcher as
@@ -131,12 +143,11 @@ pub fn place_behind_foreground(own: HWND) {
 }
 
 /// Make `hwnd` (a window of this thread) the foreground window. Returns whether it is.
-/// Call on the thread that owns `hwnd` (Tauri's main thread). Remembers the window that
-/// was in front, for [`restore_previous`].
+/// Call on the thread that owns `hwnd` (Tauri's main thread), after [`remember_foreground`]:
+/// by now a full-screen game may have minimised, with the desktop in front.
 pub fn force_foreground(hwnd: HWND) -> bool {
     // SAFETY: plain Win32 calls on window handles that may be stale (calls then fail);
     // the input attachment is always undone before returning.
-    remember_foreground(hwnd);
     unsafe {
         claim_input();
         if SetForegroundWindow(hwnd).as_bool() && GetForegroundWindow() == hwnd {

@@ -870,11 +870,12 @@
     ];
   });
 
-  /** Back to the game: the shell hides and the game comes to the front. The menu goes only
-   *  once hidden, or the library shows for a frame. */
-  async function resume() {
-    await hideWindow();
-    overlay = undefined;
+  /** Back to the game: once the button is released (or the game gets the press too) the agent
+   *  hides the shell. The menu stays until then, or the library shows for a frame. */
+  let resuming = false;
+  function resume() {
+    resuming = true;
+    void toAgent({ type: "resume" });
   }
 
   function overlayNav(nav: Nav) {
@@ -882,7 +883,7 @@
     if (nav === "up") overlayFocus = (overlayFocus + count - 1) % count;
     else if (nav === "down") overlayFocus = (overlayFocus + 1) % count;
     else if (nav === "accept") overlayItems[overlayFocus]?.run();
-    else if (nav === "back") void resume();
+    else if (nav === "back") resume();
   }
 
   // --- Launchers: the store clients, to update, install or remove games there ---
@@ -1430,7 +1431,7 @@
     }
     if (playing) {
       // The game runs (Library from the Guide menu): back to it.
-      if (launched && (nav === "back" || nav === "accept")) void hideWindow();
+      if (launched && (nav === "back" || nav === "accept")) resume();
       else if (!launched && nav === "back") cancelPlay();
       return;
     }
@@ -1671,6 +1672,9 @@
       if (!midGame && (!playing || !launched)) return;
       gameUp = true;
       clearTimeout(startTimer);
+      // The game has the front; a moment later the menu is out of sight. Behind the game (and
+      // when it closes) its disc shows, not the menu.
+      if (resuming) setTimeout(() => resuming && (overlay = undefined), 300);
     };
     const onFocus = () => (gameUp = false);
     window.addEventListener("blur", onBlur);
@@ -1703,6 +1707,7 @@
     onOverlay((o) => {
       // A new overlay (Guide) starts at the top; a power-mode update keeps the focus.
       if (!overlay) overlayFocus = 0;
+      resuming = false;
       overlay = o.game ? o : undefined;
       midGame = !!o.game;
       if (!o.game) gameUp = false;
@@ -2075,7 +2080,7 @@
   {/if}
   {#if overlay}
     <!-- The Guide menu, over the game: the same menu look as Settings. -->
-    <div class="menu guide">
+    <div class={["menu guide", { solid: overlay.minimized }]}>
       <nav class="menu-rail">
         <h2 class="menu-title">Now playing</h2>
         <p class="menu-subject">{overlay.game}</p>
@@ -2881,6 +2886,11 @@
     background:
       radial-gradient(ellipse 60% 50% at 50% 0%, rgb(26 34 50 / 0.85), transparent 70%),
       rgb(11 13 18 / 0.88);
+  }
+
+  /* The game minimised itself: nothing of the desktop behind it. */
+  .menu.guide.solid {
+    background-color: rgb(11 13 18);
   }
 
   .guide-rows {

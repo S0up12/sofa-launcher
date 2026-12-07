@@ -51,6 +51,20 @@ impl InputBackend for SendInputBackend {
     }
 }
 
+/// Press `vks` together for a moment, for programs that miss an instant press. Blocks.
+pub fn hold_keys(vks: &[u16]) -> Result<(), InjectError> {
+    let down: Vec<INPUT> = (vks.iter())
+        .flat_map(|&vk| build_inputs(&Output::KeyDown(vk)))
+        .collect();
+    let up: Vec<INPUT> = (vks.iter().rev())
+        .flat_map(|&vk| build_inputs(&Output::KeyUp(vk)))
+        .collect();
+    let pressed = SendInputBackend.send(&down);
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    // Also after a failed press: part of it may have gone through.
+    SendInputBackend.send(&up).and(pressed)
+}
+
 /// `INPUT` records for a mouse/keyboard output; empty for other outputs.
 pub fn build_inputs(output: &Output) -> Vec<INPUT> {
     match output {

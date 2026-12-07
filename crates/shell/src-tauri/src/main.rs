@@ -109,16 +109,12 @@ fn hide_window(window: WebviewWindow, link: tauri::State<'_, AgentLink>) {
     hide(&window, &link);
 }
 
-/// "Close game": the game gets the front (it may ask to confirm) but the launcher stays shown
-/// behind it, so the desktop never shows while the game goes away.
+/// "Close game": the agent gives the game the front (it may ask to confirm) with the launcher
+/// behind it.
 #[tauri::command]
 fn close_game(window: WebviewWindow, link: tauri::State<'_, AgentLink>) {
     if let Ok(hwnd) = window.hwnd() {
-        focus::restore_previous(hwnd);
-        // Still in front: the game did not take it, so hide as Resume does.
-        if focus::is_front(hwnd) {
-            hide(&window, &link);
-        }
+        focus::set_topmost(hwnd, false);
     }
     link.send(ToAgent::CloseGame);
 }

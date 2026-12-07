@@ -211,3 +211,17 @@ fn local_play_stats() {
     assert_eq!(stats[&1_245_620], (10_244, 1_795_860_509));
     assert_eq!(stats[&620], (15, 0));
 }
+
+#[test]
+fn overlay_shortcut_from_localconfig() {
+    let text = |system: &str| format!("\"UserLocalConfigStore\" {{ \"system\" {{ {system} }} }}");
+    let parse = |s: &str| steam::parse_overlay_shortcut(&text(s));
+    let set = Some("CTRL	KEY_F10".to_owned());
+    assert_eq!(parse("\"InGameOverlayShortcutKey\" \"CTRL	KEY_F10\""), set);
+    assert_eq!(
+        parse(r#""InGameOverlayShortcutKey" "CTRL	KEY_F10""#),
+        set,
+        "escaped"
+    );
+    assert_eq!(parse("\"EnableGameOverlay\" \"1\""), None, "never changed");
+}

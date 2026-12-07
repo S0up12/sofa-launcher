@@ -195,11 +195,16 @@ pub fn visible_window_exe_paths(include_minimized: bool) -> Vec<PathBuf> {
         .collect()
 }
 
-/// The topmost visible, non-minimised, game-sized window whose executable `matches`
-/// (e.g. lies in a library game's folder). The agent brings it in front of the launcher.
+/// The topmost game-sized window whose executable `matches` (e.g. lies in a library game's
+/// folder), else a minimised one: an exclusive full-screen game minimises when the launcher
+/// takes the front. The agent brings it in front of the launcher.
 pub fn top_window_where(matches: impl Fn(&Path) -> bool) -> Option<HWND> {
     let mut checked: Vec<(u32, bool)> = Vec::new();
-    for (hwnd, pid) in visible_windows(false) {
+    let (minimized, shown): (Vec<_>, Vec<_>) = visible_windows(true)
+        .into_iter()
+        // SAFETY: read-only query; a stale handle just fails.
+        .partition(|&(hwnd, _)| unsafe { IsIconic(hwnd) }.as_bool());
+    for (hwnd, pid) in shown.into_iter().chain(minimized) {
         let hit = match checked.iter().find(|(p, _)| *p == pid) {
             Some(&(_, hit)) => hit,
             None => {
