@@ -70,6 +70,7 @@
   import Rows3Icon from "@lucide/svelte/icons/rows-3";
   import LayoutGridIcon from "@lucide/svelte/icons/layout-grid";
   import ListFilterIcon from "@lucide/svelte/icons/list-filter";
+  import InfoIcon from "@lucide/svelte/icons/info";
   import PlayIcon from "@lucide/svelte/icons/play";
   import RotateCcwIcon from "@lucide/svelte/icons/rotate-ccw";
   import SearchIcon from "@lucide/svelte/icons/search";
@@ -88,6 +89,8 @@
   import { glyph, KEY_ICON, keyLabel, tool, type Button, type Tool } from "./glyphs";
   import { LAYOUT_LABEL, WALL_ROWS, lastTop, layoutsOn, moveFocus, moveInLayout, moveInRows, pointerMoved, scrolledWall, shiftedWall, topFor, type Layout, type Nav, type Spot } from "./grid";
   import {
+    FEATURED,
+    featuredTiles,
     libraryLines,
     spotOf,
     VIEWS,
@@ -267,6 +270,9 @@
   /** `playing` was taken over from before this shell started: its disc is already out. */
   let restored = $state(false);
   let carousel = $state<ReturnType<typeof Carousel>>();
+  /** A disc is out of its case. Once the game is over it goes back in first: the library
+   *  waits for that, and a press only hurries it. */
+  let discOut = $state(false);
   /** The agent was asked to start `playing` (the disc is out). */
   let launched = false;
   /** The started game has the focus: the stage sleeps. */
@@ -337,7 +343,7 @@
   });
 
   /** The mouse moves through the cases (nothing over them, no details open). */
-  const browsing = () => !(setup || entry || selected || playing || overlay || menu || stores || picker || fitEdit || (typing && !listSearch));
+  const browsing = () => !(setup || entry || selected || playing || discOut || overlay || menu || stores || picker || fitEdit || (typing && !listSearch));
 
   /** Shift the still wall a column (`dir`), the focus with it so the same spot stays in front. */
   function shiftWall(dir: 1 | -1) {
@@ -377,10 +383,30 @@
   // --- Rows: the last played, the favourites and every store, each in a row ------------
   const lined = $derived(layout === "rows");
   const rowsFit = $derived(rowsGrid(width && height ? (100 * width) / height : 178));
-  const lines = $derived(lined ? libraryLines(tiles, view === "favorites" || !!query) : []);
+  const today = $derived(Math.floor(now.getTime() / 86_400_000));
+  const lines = $derived.by(() => {
+    if (!lined) return [];
+    const storesOnly = view === "favorites" || !!query;
+    const list = libraryLines(tiles, storesOnly);
+    const featured = storesOnly ? [] : featuredTiles(tiles, today);
+    // Its details are open: it stays, whatever changes there (the star taken off).
+    const open = selected && lineId === FEATURED ? tiles.find((t) => t.id === selected) : undefined;
+    if (open && !featured.includes(open)) featured.push(open);
+    return featured.length ? [{ id: FEATURED, name: "", tiles: featured, extra: true }, ...list] : list;
+  });
+  /** There is a banner over the rows (it is then the first of `lines`). */
+  const banner = $derived(lines[0]?.id === FEATURED);
+  /** The banner's game when last there, its button (Play, More info), and when it went on to
+   *  another game by itself. */
+  let bannerAt = 0;
+  let bannerButton = $state(0);
+  let bannerTurned = 0;
+  /** A press this soon after that was meant for the game before. */
+  const TURNED_MS = 700;
   /** The row the focus is in: a game can be in more than one. Not there: its store's. */
-  let lineId = $state("recent");
+  let lineId = $state<string>(FEATURED);
   const spot = $derived(spotOf(lines, lineId, focusedTile?.id));
+  const onBanner = $derived(banner && spot.line === 0);
   /** First row in view, and by row its first case in view. As `deskTop`. */
   let rowsTop = $state(0);
   let rowStarts = $state<Record<string, number>>({});
@@ -396,7 +422,13 @@
     untrack(() => {
       // The mouse may point at the part cases at the edges as they are.
       const more = pointedAt ? 1 : 0;
-      rowsTop = topFor(line, rowsTop, lines.length, 1, ROWS.seen, ROWS.seen + more);
+      // The banner has the screen to itself, with the first row's top under it.
+      if (banner && line === 0) {
+        rowsTop = 0;
+        bannerAt = col;
+        return;
+      }
+      rowsTop = Math.max(banner ? 1 : 0, topFor(line, rowsTop, lines.length, 1, ROWS.seen, ROWS.seen + more));
       const start = starts[line];
       rowStarts[l.id] = topFor(pointedAt ? Math.max(col, start) : col, start, l.tiles.length, 1, cols, cols + more);
     });
@@ -409,15 +441,44 @@
     focusedId = l.tiles[col]?.id;
   }
 
+  /** The D-pad through the rows; on the banner left and right go over its buttons, and past
+   *  them to its other games. */
+  function rowsNav(nav: Nav) {
+    if (onBanner) {
+      const on = nav === "right" ? 1 : 0;
+      if (nav === "down") focusSpot({ line: 1, col: starts[1] });
+      else if (nav !== "left" && nav !== "right") return;
+      else if (bannerButton !== on) bannerButton = on;
+      else turnBanner(on ? 1 : -1);
+    } else if (banner && spot.line === 1 && nav === "up") toBanner();
+    else focusSpot(moveInRows(spot, nav, lines.map((l) => l.tiles.length), starts));
+  }
+
+  function toBanner() {
+    bannerButton = 0;
+    focusSpot({ line: 0, col: clampi(bannerAt, lines[0].tiles.length) });
+  }
+
+  function turnBanner(dir: 1 | -1) {
+    focusSpot({ line: 0, col: clampi(spot.col + dir, lines[0].tiles.length) });
+  }
+
   /** The wheel: a row on, the focus along on the same place on screen. */
   function scrollRows(dir: 1 | -1) {
     showCursor();
     if (awake()) return;
+    const nav = dir > 0 ? "down" : "up";
+    if (banner && (dir > 0 ? onBanner : rowsTop === 1)) {
+      zone = "games";
+      if (dir > 0) rowsNav(nav);
+      else toBanner();
+      sound(navSound(nav));
+      return;
+    }
     const to = scrolledWall(spot.line, rowsTop, dir, lines.length, 1, ROWS.seen);
     if (!to) return;
     pointedAt = true;
     zone = "games";
-    const nav = dir > 0 ? "down" : "up";
     rowsTop = to.top;
     focusSpot(moveInRows(spot, nav, lines.map((l) => l.tiles.length), starts));
     sound(navSound(nav));
@@ -427,6 +488,7 @@
   function scrollRow(dir: 1 | -1) {
     showCursor();
     if (awake()) return;
+    if (onBanner) return turnBanner(dir);
     const l = lines[spot.line];
     const to = l && scrolledWall(spot.col, starts[spot.line], dir, l.tiles.length, 1, rowsFit.cols);
     if (!to) return;
@@ -508,7 +570,8 @@
 
   /** Start focus: the middle case in coverflow (as many tucked away on each side), else the first. */
   function home() {
-    if (lined) focusSpot({ line: 0, col: 0 });
+    // Among the rows (another view picked there): the first one, not up to the banner.
+    if (lined) focusSpot({ line: banner && lineId !== FEATURED ? 1 : 0, col: 0 });
     else focusIndex(layout === "coverflow" ? Math.floor((tiles.length - 1) / 2) : 0);
     // A disc that is out keeps its case in view (the library can arrive after it).
     if (playing) focusedId = playing;
@@ -669,6 +732,11 @@
     const on = layoutsOn(settings.ui);
     layout = on[(on.indexOf(layout) + 1) % on.length];
     notify(LAYOUT_LABEL[layout]);
+    // Rows opens on its banner.
+    if (lined) {
+      lineId = FEATURED;
+      home();
+    }
   }
 
   function toggleShowHidden() {
@@ -1366,6 +1434,10 @@
       else if (!launched && nav === "back") cancelPlay();
       return;
     }
+    if (discOut) {
+      carousel?.hurry();
+      return;
+    }
     if (shots) {
       shotsNav(shots, nav);
       return;
@@ -1418,12 +1490,20 @@
     libraryAction(nav);
   }
 
+  function pressBanner(button: number) {
+    if (performance.now() - bannerTurned < TURNED_MS) return;
+    const tile = focusedTile;
+    selected = tile?.id;
+    if (button === 0) tryLaunch(tile);
+  }
+
   /** What the library does for a pad button or key (and its icons). */
   function libraryAction(nav: Nav) {
     const tile = tiles[focused];
     switch (nav) {
       case "accept":
-        selected = tile?.id;
+        if (onBanner) pressBanner(bannerButton);
+        else selected = tile?.id;
         return;
       case "menu":
         if (!tile) return;
@@ -1466,7 +1546,7 @@
         return;
       default:
         if (wallStill && (nav === "left" || nav === "right")) shiftWall(nav === "left" ? -1 : 1);
-        else if (layout === "rows") focusSpot(moveInRows(spot, nav, lines.map((l) => l.tiles.length), starts));
+        else if (layout === "rows") rowsNav(nav);
         else if (layout === "desktop") focusIndex(moveFocus(focused, nav, tiles.length, flat.cols));
         else focusIndex(moveInLayout(focused, nav, tiles.length, layout));
     }
@@ -1543,6 +1623,7 @@
   /** A click on the focused case opens its details (there: plays it); on another case it
    *  focuses that one (Desktop: opens it too, as the mouse is at home there). */
   function onTileClick(index: number, line?: string) {
+    if (discOut && !playing) return carousel?.hurry();
     zone = "games";
     const tile = tiles[index];
     if (desk && !selected && !playing) {
@@ -1801,13 +1882,20 @@
     top={deskTop}
     rows={lined ? { lines, at: spot, top: rowsTop, starts, grid: rowsFit } : undefined}
     onhover={(i, line) => {
-      if (!browsing()) return;
+      // Under the banner the rows would come up from under the mouse: a click does that.
+      if (!browsing() || onBanner) return;
       pointedAt = desk || lined;
       if (line) lineId = line;
       // A case at the far edge would turn the whole wall to it (a jump).
       if (wallStill && Math.abs(Math.floor(i / WALL_ROWS) - wallCol) > WALL_SEEN) return;
       zone = "games";
       focusIndex(i);
+    }}
+    ondisc={(out) => (discOut = out)}
+    onnext={() => {
+      if (!browsing() || !onBanner) return;
+      bannerTurned = performance.now();
+      focusSpot({ line: 0, col: (spot.col + 1) % lines[0].tiles.length });
     }}
     ondrag={(dir) => {
       if (!browsing()) return;
@@ -1836,9 +1924,31 @@
         {#each detailTools as t, i (t.label)}{@render icon(t, i === clampi(detailAt, detailTools.length), () => (detailAt = i))}{/each}
       </div>
     {/snippet}
+    {#snippet banner(_: GameTile)}
+      <div class="buttons">
+        {#each [{ label: "Play", Icon: PlayIcon }, { label: "More info", Icon: InfoIcon }] as { label, Icon }, i (label)}
+          <button
+            class={{ on: zone === "games" && bannerButton === i }}
+            tabindex="-1"
+            onmousedown={(e) => e.preventDefault()}
+            onmousemove={(e) => {
+              if (!pointerMoved(e)) return;
+              zone = "games";
+              bannerButton = i;
+            }}
+            onclick={() => {
+              showCursor();
+              if (browsing()) pressBanner(i);
+            }}
+          >
+            <Icon fill={i ? "none" : "currentColor"} aria-hidden="true" />{label}
+          </button>
+        {/each}
+      </div>
+    {/snippet}
     {#snippet tools(_: GameTile)}
       {#if !panel && !fitEdit && (!typing || listSearch)}
-        <div class={["row", { down: layout === "shelf" }]}>
+        <div class={["row", { down: layout === "shelf" }]} inert={discOut}>
           {#each gameTools as t, i (t.label)}{@render icon(t, zone === "tools" && i === clampi(toolAt, gameTools.length), () => {
               zone = "tools";
               toolAt = i;
@@ -1872,7 +1982,7 @@
         {#if hiddenCount > 0}<span class="dim">· {hiddenCount} hidden</span>{/if}
       {/if}
     </span>
-    {#if !fitEdit && !selected && !panel && (!typing || listSearch)}
+    {#if !fitEdit && !selected && !discOut && !panel && (!typing || listSearch)}
       <nav class="row bar down">
         {#each barTools as t, i (t.label)}{@render icon(t, zone === "bar" && i === clampi(barAt, barTools.length), () => {
             zone = "bar";
@@ -1894,7 +2004,7 @@
       {query}
       typing={listSearch}
       {brokenArt}
-      gone={panel || !!selected || !!playing || !!fitEdit || !!entry}
+      gone={panel || !!selected || !!playing || discOut || !!fitEdit || !!entry}
       follow={() => !pointedAt}
       onbroken={(path) => (brokenArt = { ...brokenArt, [path]: true })}
       onpick={pickEntry}
@@ -1959,7 +2069,7 @@
     {/key}
   {/if}
   <!-- The case editor shows all its buttons itself. -->
-  {#if !keys && settings.ui.hints !== "hidden" && !typing && !fitEdit && !picker}
+  {#if !keys && settings.ui.hints !== "hidden" && !typing && !fitEdit && !picker && !(onBanner && !selected && !playing)}
     <p class={["legend", settings.ui.hints, { beside: (desk || lined) && !selected && !playing }]}><span>{@render key("south")} Select</span><span>{@render key("east")} Back</span></p>
   {/if}
   {/if}
@@ -2374,6 +2484,48 @@
 
   .still .icon,
   .still .badge {
+    transition: none;
+  }
+
+  /* The banner's buttons. */
+  .buttons {
+    display: flex;
+    gap: 1.6vh;
+    margin-top: 1vh;
+  }
+
+  .buttons button {
+    display: flex;
+    align-items: center;
+    gap: 1.2vh;
+    height: 6.4vh;
+    padding: 0 3vh;
+    border: 0;
+    border-radius: var(--radius-m);
+    background: rgb(40 44 54 / 0.85);
+    color: var(--ink);
+    font: inherit;
+    font-size: 2.6vh;
+    font-weight: 600;
+    cursor: pointer;
+    transition:
+      background 120ms,
+      color 120ms,
+      transform 120ms;
+  }
+
+  .buttons button.on {
+    background: var(--focus);
+    color: var(--stage);
+    transform: scale(1.06);
+  }
+
+  .buttons :global(svg) {
+    width: 2.8vh;
+    height: 2.8vh;
+  }
+
+  .still .buttons button {
     transition: none;
   }
 

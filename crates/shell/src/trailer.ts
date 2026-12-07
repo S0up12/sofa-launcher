@@ -5,21 +5,20 @@
 // ponytail: only the manifest shape Steam uses (SegmentTemplate with $Number$, fixed
 // duration); anything else just does not play.
 
-/** The quality fetched: the representation nearest this height. */
-const HEIGHT = 720;
 /** Most trailers open on a rating card and logos: start a fifth of the way in, at most
  *  this many seconds. */
 const SKIP_MAX = 12;
 
-/** Play `manifest` in `video` (muted, looping). Returns a stop function. */
-export function playTrailer(video: HTMLVideoElement, manifest: string): () => void {
+/** Play `manifest` in `video` (muted, looping), in the quality nearest `height`. Returns a
+ *  stop function. */
+export function playTrailer(video: HTMLVideoElement, manifest: string, height: number): () => void {
   const abort = new AbortController();
   const source = new MediaSource();
   const url = URL.createObjectURL(source);
   video.src = url;
   source.addEventListener(
     "sourceopen",
-    () => void feed(source, video, manifest, abort.signal).catch(() => {}),
+    () => void feed(source, video, manifest, height, abort.signal).catch(() => {}),
     { once: true },
   );
   return () => {
@@ -30,7 +29,7 @@ export function playTrailer(video: HTMLVideoElement, manifest: string): () => vo
   };
 }
 
-async function feed(source: MediaSource, video: HTMLVideoElement, manifest: string, signal: AbortSignal) {
+async function feed(source: MediaSource, video: HTMLVideoElement, manifest: string, height: number, signal: AbortSignal) {
   const get = async (url: string) => {
     const r = await fetch(url, { signal });
     if (!r.ok) throw new Error(`${r.status} ${url}`);
@@ -38,7 +37,7 @@ async function feed(source: MediaSource, video: HTMLVideoElement, manifest: stri
   };
   const mpd = new DOMParser().parseFromString(await (await get(manifest)).text(), "application/xml");
   const reps = [...mpd.querySelectorAll('AdaptationSet[contentType="video"] > Representation')];
-  const rep = reps.sort((a, b) => off(a) - off(b))[0];
+  const rep = reps.sort((a, b) => off(a, height) - off(b, height))[0];
   const template = rep?.querySelector("SegmentTemplate") ?? rep?.parentElement?.querySelector("SegmentTemplate");
   if (!rep || !template) return;
   const mime = `${rep.getAttribute("mimeType") ?? "video/mp4"}; codecs="${rep.getAttribute("codecs")}"`;
@@ -77,8 +76,8 @@ async function feed(source: MediaSource, video: HTMLVideoElement, manifest: stri
   source.endOfStream();
 }
 
-function off(rep: Element): number {
-  return Math.abs(Number(rep.getAttribute("height")) - HEIGHT);
+function off(rep: Element, height: number): number {
+  return Math.abs(Number(rep.getAttribute("height")) - height);
 }
 
 /** An ISO 8601 duration ("PT1M30.5S") in seconds. */

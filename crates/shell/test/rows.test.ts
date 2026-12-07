@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { moveInRows, topFor } from "../src/grid.ts";
-import { caseKey, libraryLines, spotOf, type GameTile, type Source } from "../src/library.ts";
+import { caseKey, featuredTiles, libraryLines, spotOf, type GameTile, type Source } from "../src/library.ts";
 
 const game = (id: string, source: Source, more: Partial<GameTile> = {}): GameTile => ({
   id,
@@ -58,4 +58,26 @@ test("up and down keep the place on screen, edges stop", () => {
   // A row scrolls just far enough.
   assert.equal(topFor(8, 0, 20, 1, 8), 1);
   assert.equal(topFor(7, 0, 20, 1, 8), 0);
+});
+
+test("the banner: last played first, then a mix, only games it can show and start", () => {
+  const art = { hero: "x" };
+  const trailer = { trailer: "t" };
+  const games = [
+    game("last", "steam", { ...art, last_played: 9 }),
+    game("fav", "steam", { ...art, favorite: true }),
+    game("old", "steam", { ...art, last_played: 1 }),
+    game("new1", "steam", art),
+    game("new2", "steam", { ...art, about: trailer }),
+    game("new3", "steam", art),
+    game("bare", "steam", { last_played: 99 }),
+    game("away", "steam", { ...art, installed: false }),
+    game("hidden", "steam", { ...art, hidden: true }),
+  ];
+  const ids = (day: number) => featuredTiles(games, day).map((t) => t.id);
+  assert.deepEqual(ids(1).slice(0, 4), ["last", "fav", "new2", "old"]);
+  assert.equal(ids(1).length, 5);
+  assert.deepEqual(ids(1), ids(1), "the same all day");
+  assert.ok(Array.from({ length: 300 }, (_, d) => ids(d)[4]).some((id, _, all) => id !== all[0]), "another on another day");
+  assert.deepEqual(featuredTiles([game("bare", "steam")], 1), []);
 });

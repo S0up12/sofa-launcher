@@ -238,6 +238,12 @@ export function rowsGrid(width: number): RowsGrid {
   return { left, cols, colStep: room / cols, width };
 }
 
+/** With the banner up, the first row under it is this many rows further down. */
+export const ROWS_LOW = 62 / ROWS.step;
+
+/** The banner's game has its case ready, unseen, for its details and the start. */
+export const FEATURED_PLACE: Place = { x: 0, y: 0, z: -14, ry: 0, s: 0.8, opacity: 0, reflect: true };
+
 /** Where a case stands, `row` rows under the first in view and `col` cases from its row's first. */
 export function placeRows(row: number, col: number, on: boolean, g: RowsGrid): Place {
   return placeStraight(
@@ -421,6 +427,8 @@ export class Stage {
   private discTex: THREE.CanvasTexture;
   private discCanvas = canvas(768, 768);
   private discOn?: string;
+  /** The disc goes back in quickly (see `hurry`). */
+  private rush = false;
   private get discMoves(): boolean {
     return this.opts.disc !== false;
   }
@@ -552,13 +560,15 @@ export class Stage {
     const entering: Case[] = [];
     const sigs = items.map((it) => JSON.stringify(it.look));
     const wanted = new Set(sigs);
+    // Until the disc is back in its case, that one stays alone (`turn` brings back the rest).
+    const returning = this.discMoves && items.some((it) => it.key === this.discKey) ? this.discKey : undefined;
+    const alone = opts.playing ?? returning ?? opts.selected;
     for (const [i, it] of items.entries()) {
       seen.add(it.key);
       let c = this.cases.get(it.key);
       const fresh = !c;
       c ??= this.make(it.key, sigs[i], wanted);
       this.restyle(c, it.look, sigs[i]);
-      const alone = opts.playing ?? opts.selected;
       const mine = it.key === alone;
       c.home = it.place;
       // The case whose disc is out stays put until the disc is back in (see turn).
@@ -605,6 +615,7 @@ export class Stage {
     const pc = opts.playing ? this.cases.get(opts.playing) : undefined;
     if (pc && this.discMoves && this.discKey !== pc.key) {
       this.discKey = pc.key;
+      this.rush = false;
       this.paintDisc(pc);
       pc.tilt.add(this.disc);
       pc.mirrorTilt.add(this.discR);
@@ -614,6 +625,11 @@ export class Stage {
     this.setTilt(...this.stick);
     this.dirty = true;
     this.wake();
+  }
+
+  /** Someone wants to go on: a disc on its way back gets there in under a second. */
+  hurry() {
+    this.rush = true;
   }
 
   /** Right stick in percent (+x right, +y down): turns the focused case. */
@@ -1076,7 +1092,7 @@ export class Stage {
         [c.ty, 18],
       ] as const)
         ch.v += (ch.to - ch.v) * (1 - Math.exp(-rate * dt));
-      const step = dt / OPEN_S;
+      const step = (dt / OPEN_S) * (this.rush && !this.opts.playing ? 3 : 1);
       c.open.v = Math.max(Math.min(c.open.to, c.open.v + step), c.open.v - step);
     }
     c.root.position.set(c.x.v, c.y.v, c.z.v);
@@ -1122,7 +1138,7 @@ export class Stage {
     // Disc animation switched off while a disc is out: it goes straight back in.
     const off = !this.discMoves;
     this.spin.to = playing && c.open.v >= 1 && !off ? SPIN : 0;
-    this.spin.v += (this.spin.to - this.spin.v) * (1 - Math.exp(-1.5 * dt));
+    this.spin.v += (this.spin.to - this.spin.v) * (1 - Math.exp(-(this.rush && !playing ? 8 : 1.5) * dt));
     if ((!playing || off) && (off || this.spin.v < 0.05)) {
       this.spin.v = off ? 0 : this.spin.v;
       c.open.to = 0;
@@ -1132,7 +1148,17 @@ export class Stage {
       this.disc.removeFromParent();
       this.discR.removeFromParent();
       this.discKey = undefined;
-      if (!playing) aim(c, c.key === this.opts.selected ? this.details : c.home);
+      if (!playing) {
+        const { selected, still } = this.opts;
+        aim(c, c.key === selected ? this.details : c.home);
+        for (const o of this.cases.values()) {
+          o.op.to = !selected ? o.home.opacity : o.key === selected ? 1 : 0;
+          if (still) o.op.snap();
+          o.pending = true;
+        }
+        // The others may have been at rest: one more frame starts them.
+        this.wake();
+      }
       c.pending = true;
       this.dirty = true;
       return false;

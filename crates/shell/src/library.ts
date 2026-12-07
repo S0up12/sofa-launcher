@@ -194,6 +194,38 @@ export const SOURCE_LABEL: Record<Source, string> = {
   manual: "PC",
 };
 
+/** Most games in the banner over the rows. */
+const FEATURED_MAX = 5;
+
+/**
+ * The games for the banner over the rows: the last played, then favourites, games not played
+ * yet and others in turn. Installed ones with background art; those with a trailer go first,
+ * and the rest of the order changes with `day`.
+ */
+export function featuredTiles(tiles: GameTile[], day: number): GameTile[] {
+  const able = tiles.filter((t) => t.installed && !t.hidden && t.hero);
+  const last = able.reduce<GameTile | undefined>(
+    (a, t) => ((t.last_played ?? 0) > (a?.last_played ?? 0) ? t : a),
+    undefined,
+  );
+  // 359 is prime: every day another order.
+  const rank = (t: GameTile) => (t.about?.trailer ? 0 : 1000) + ((tileHue(t.id) * ((day % 358) + 1)) % 359);
+  const rest = able.filter((t) => t !== last).sort((a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id));
+  const groups = (["Favourite", "Not played yet", "Play again"] as const).map((why) =>
+    rest.filter((t) => featuredWhy(t) === why),
+  );
+  const mixed = rest.flatMap((_, i) => groups.flatMap((g) => g.slice(i, i + 1)));
+  return [...(last ? [last] : []), ...mixed].slice(0, FEATURED_MAX);
+}
+
+/** Why a game is in the banner (the last played one says so itself). */
+export function featuredWhy(t: GameTile): "Favourite" | "Not played yet" | "Play again" {
+  return t.favorite ? "Favourite" : t.last_played || t.playtime_secs ? "Play again" : "Not played yet";
+}
+
+/** Id of the banner among the rows: always the first. */
+export const FEATURED = "featured";
+
 /** A row of the Rows layout. `extra`: its games are in their store's row too. */
 export type Line = { id: string; name: string; tiles: GameTile[]; extra?: boolean };
 

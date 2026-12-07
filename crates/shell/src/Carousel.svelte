@@ -10,6 +10,8 @@
     CASE_COLOR,
     caseHex,
     caseKey,
+    featuredWhy,
+    FEATURED,
     playtimeLabel,
     tileHue,
     SOURCE_LABEL as STORE,
@@ -18,7 +20,7 @@
     type GameTile,
     type Line,
   } from "./library";
-  import { ROWS, Stage, place, placeFlat, placeRows, span, spanFlat, type Flat, type Item, type RowsGrid } from "./stage";
+  import { FEATURED_PLACE, ROWS, ROWS_LOW, Stage, place, placeFlat, placeRows, span, spanFlat, type Flat, type Item, type RowsGrid } from "./stage";
   import { playTrailer } from "./trailer";
 
   type Props = {
@@ -68,6 +70,12 @@
     actions?: Snippet<[GameTile]>;
     /** Buttons under the focused game's title. */
     tools?: Snippet<[GameTile]>;
+    /** Play and More info in the banner over the rows. */
+    banner?: Snippet<[GameTile]>;
+    /** A disc went out of its case, or is back in. */
+    ondisc?: (out: boolean) => void;
+    /** The banner showed its game long enough: on to the next. */
+    onnext?: () => void;
     /** Out of sight (a game in front, or the Guide menu up): kept as it is, not drawn. */
     asleep?: boolean;
     /** Hidden under the Guide menu (kept, so a disc that is out stays out). */
@@ -103,6 +111,9 @@
     restored = false,
     actions,
     tools,
+    banner,
+    onnext,
+    ondisc,
     asleep = false,
     hidden = false,
     header,
@@ -122,6 +133,11 @@
     return !!stage?.drawn;
   }
 
+  /** A disc on its way back into its case goes quickly. */
+  export function hurry() {
+    stage?.hurry();
+  }
+
   let canvas: HTMLCanvasElement;
   let floor: HTMLDivElement;
   let stage = $state<Stage>();
@@ -132,10 +148,16 @@
       canvas,
       floor,
       (path) => onbroken(path),
-      (out) => (discOut = out),
+      (out) => {
+        discOut = out;
+        ondisc?.(out);
+      },
     );
     stage = s;
-    return () => s.destroy();
+    return () => {
+      s.destroy();
+      ondisc?.(false);
+    };
   });
 
   const tile = $derived((rows ? rows.lines[rows.at.line]?.tiles[rows.at.col] : tiles[focused]) as GameTile | undefined);
@@ -144,14 +166,23 @@
   /** The case that shows game `id`'s details or disc. */
   const caseOf = (id: string | undefined) => (id !== undefined && id === tile?.id ? tileKey : id);
 
+  /** The banner is up (first row in view): the others stand lower. */
+  const low = $derived(rows?.top === 0 && rows.lines[0]?.id === FEATURED);
+  const rowAt = (i: number) => (low ? i - 1 + ROWS_LOW : i - (rows?.top ?? 0));
+
   /** Only the cases near the view; two past it either side, so a step glides in. */
   function rowItems({ lines, at, top, starts, grid }: NonNullable<typeof rows>) {
     return lines.flatMap((l, i) => {
-      if (i < top - 1 || i > top + ROWS.seen) return [];
+      // Under the banner one more is ready: the step down shows it.
+      if (i < top - 1 || i > top + ROWS.seen + (low ? 1 : 0)) return [];
+      if (l.id === FEATURED) {
+        const tile = l.tiles[at.col];
+        return i === at.line && tile ? [{ tile, key: caseKey(l, tile), focused: true, place: FEATURED_PLACE }] : [];
+      }
       const lo = Math.max(0, starts[i] - 2);
       return l.tiles.slice(lo, starts[i] + grid.cols + 2).map((tile, j) => {
         const on = i === at.line && lo + j === at.col;
-        return { tile, key: caseKey(l, tile), focused: on, place: placeRows(i - top, lo + j - starts[i], on, grid) };
+        return { tile, key: caseKey(l, tile), focused: on, place: placeRows(rowAt(i), lo + j - starts[i], on, grid) };
       });
     });
   }
@@ -328,6 +359,12 @@
   }
   /** The details panel is up (it goes once Play is pressed). */
   const details = $derived(!!tile && tile.id === selected && !playing && !discOut);
+  /** The banner over the rows is up, with the game it shows. */
+  const featured = $derived(
+    !!tile && rows?.lines[rows.at.line]?.id === FEATURED && !selected && !playing && !discOut ? rows.lines[rows.at.line].tiles : undefined,
+  );
+  /** Seconds a game stays in the banner, without and with a trailer. */
+  const STAY = [12, 30];
 
   /** The store trailer behind the details: muted, looping, once they have been open a
    *  moment (passing through the details fetches nothing); it fades in when it plays. */
@@ -349,8 +386,10 @@
     }
   });
   function trailer(video: HTMLVideoElement, manifest: string) {
+    // Behind the details it is dimmed; the banner shows it in full.
+    const quality = featured ? 1080 : 720;
     let stop = () => {};
-    const timer = setTimeout(() => (stop = playTrailer(video, manifest)), TRAILER_WAIT);
+    const timer = setTimeout(() => (stop = playTrailer(video, manifest, quality)), TRAILER_WAIT);
     const show = () => {
       video.classList.add("on");
       trailerOn = true;
@@ -397,6 +436,7 @@
     ((tile && tile.id === selected) || discOut) && "lowered",
     !motion.cases && "still",
     hidden && "gone",
+    featured && "featured",
   ]}
   style:--logo-scale={logoSize / 100}
   style:--wall="{rows ? rows.grid.left : flat.left}vh"
@@ -405,7 +445,8 @@
     <div bind:this={heroes} ontransitionend={heroFaded}></div>
   </div>
 
-  {#if details && tile?.about?.trailer && motion.trailers}
+  {#if (details || featured) && tile?.about?.trailer && motion.trailers}
+    {#key tile.id}
     <video
       class="trailer"
       bind:this={trailerEl}
@@ -416,19 +457,23 @@
       style:transition={motion.fades ? null : "none"}
       out:fade={{ duration: motion.fades ? 300 : 0 }}
     ></video>
+    {/key}
   {/if}
 
+  {#if featured}<div class="scrim" transition:fade={{ duration: motion.fades ? 300 : 0 }}></div>{/if}
   <div class="floor" bind:this={floor}></div>
   {#if rows}
     <!-- Under the canvas: the focused case comes out over its row's name. -->
     <div class="names">
       {#each rows.lines as l, i (l.id)}
-        <h3
-          class={{ on: i === rows.at.line, off: i < rows.top || i > rows.top + ROWS.seen }}
-          style:transform="translateY({ROWS.top + (i - rows.top) * ROWS.step}vh)"
-        >
-          {l.name}
-        </h3>
+        {#if l.id !== FEATURED}
+          <h3
+            class={{ on: i === rows.at.line, off: i < rows.top || i > rows.top + ROWS.seen }}
+            style:transform="translateY({ROWS.top + rowAt(i) * ROWS.step}vh)"
+          >
+            {l.name}
+          </h3>
+        {/if}
       {/each}
     </div>
   {/if}
@@ -479,6 +524,33 @@
       {/if}
       {@render actions?.(tile)}
     </section>
+  {:else if tile && featured}
+    {#key tile.id}
+      <section class="banner" in:fade={{ duration: motion.fades ? 350 : 0 }}>
+        {@render name(tile)}
+        <p class="meta">
+          {[featured[0] === tile && tile.last_played ? "Continue playing" : featuredWhy(tile), meta].filter(Boolean).join(" · ")}
+        </p>
+        {#if facts}<p class="meta">{facts}</p>{/if}
+        {#if tile.about?.summary}<p class="summary">{tile.about.summary}</p>{/if}
+        {@render banner?.(tile)}
+      </section>
+    {/key}
+    {#if featured.length > 1}
+      <div class="dots" aria-hidden="true">
+        {#each featured as t (t.id)}
+          <span class={{ on: t === tile }}>
+            {#if t === tile && motion.fades}
+              <i
+                style:animation-duration="{STAY[t.about?.trailer && motion.trailers ? 1 : 0]}s"
+                style:animation-play-state={asleep || hidden ? "paused" : "running"}
+                onanimationend={() => onnext?.()}
+              ></i>
+            {/if}
+          </span>
+        {/each}
+      </div>
+    {/if}
   {:else if (tile && tile.id !== selected) || playing}
     <div class="info">
       {@render name(tile!)}
@@ -583,6 +655,123 @@
     opacity: 0.35;
   }
 
+  /* The banner over the rows: the art or trailer in full, dark under the header, the text
+     and the first row. */
+  .featured .hero:not(.off) {
+    opacity: 1;
+  }
+
+  .featured .hero > div {
+    filter: none;
+  }
+
+  .featured .trailer:global(.on) {
+    opacity: 1;
+  }
+
+  .featured .hero,
+  .featured .trailer {
+    mask-image: linear-gradient(#000 45%, transparent 82%);
+  }
+
+  .scrim {
+    position: absolute;
+    inset: 0;
+    background:
+      linear-gradient(rgb(4 5 7 / 0.75), transparent 18%),
+      linear-gradient(90deg, rgb(4 5 7 / 0.88) 10%, rgb(4 5 7 / 0.7) 35%, transparent 65%);
+  }
+
+  .banner {
+    pointer-events: none;
+    position: absolute;
+    left: var(--wall);
+    bottom: 28vh;
+    width: 76vh;
+    display: flex;
+    flex-direction: column;
+    gap: 1.4vh;
+  }
+
+  .banner :global(button) {
+    pointer-events: auto;
+  }
+
+  .banner h2 {
+    margin: 0 0 1vh;
+    font-size: 6vh;
+    line-height: 1.1;
+    font-weight: 700;
+    text-wrap: balance;
+    text-shadow: 0 0.3vh 1.2vh rgb(0 0 0 / 0.8);
+  }
+
+  .banner .logo {
+    --logo-size: calc(22vh * var(--logo-scale));
+    display: block;
+    height: calc(var(--logo-size) / sqrt(var(--ar, 4)));
+    max-height: 16vh;
+    max-width: min(100%, calc(60vh * var(--logo-scale)));
+    object-fit: contain;
+    object-position: left bottom;
+    filter: drop-shadow(0 0.3vh 1.2vh rgb(0 0 0 / 0.8));
+  }
+
+  .banner p {
+    margin: 0;
+    font-size: 2.4vh;
+    color: var(--ink);
+  }
+
+  .banner .summary {
+    line-height: 1.45;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    overflow: hidden;
+  }
+
+  /* Which of the banner's games this is; the long one fills up until the next. */
+  .dots {
+    position: absolute;
+    right: 5vw;
+    bottom: 30vh;
+    display: flex;
+    gap: 1vh;
+  }
+
+  .dots span {
+    width: 1vh;
+    height: 1vh;
+    border-radius: 0.5vh;
+    overflow: hidden;
+    background: rgb(255 255 255 / 0.45);
+    box-shadow: 0 0 0.8vh rgb(0 0 0 / 0.5);
+  }
+
+  .dots .on {
+    width: 5vh;
+  }
+
+  .dots .on:empty {
+    background: var(--focus);
+  }
+
+  .dots i {
+    display: block;
+    height: 100%;
+    background: var(--focus);
+    transform-origin: left;
+    animation: fill linear forwards;
+  }
+
+  @keyframes fill {
+    from {
+      transform: scaleX(0);
+    }
+  }
+
   /* From the top down to the floor line: its height is the floor, and a resize tells the
      stage when the floor moves. */
   .floor {
@@ -680,6 +869,12 @@
     position: absolute;
     inset: 0;
     transition: opacity 200ms ease-out;
+  }
+
+  /* No title line under the rows while the banner is up. */
+  .stage.flat.featured canvas,
+  .featured .names {
+    mask-image: none;
   }
 
   .names h3 {

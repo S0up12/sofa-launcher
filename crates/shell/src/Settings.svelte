@@ -267,7 +267,7 @@
           ],
           note: "Steam and Epic games you own but have not installed. The library's filter icon switches this too.",
         },
-        { label: "Trailers", path: "/ui/trailers", choices: ON_OFF, note: "A game's store trailer plays, muted, behind its details" },
+        { label: "Trailers", path: "/ui/trailers", choices: ON_OFF, note: "A game's store trailer plays, muted, behind its details and on top of Rows" },
         {
           label: "Screenshots in details",
           path: "/ui/detail_screenshots",
