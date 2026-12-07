@@ -81,9 +81,10 @@
   import ZoomInIcon from "@lucide/svelte/icons/zoom-in";
   import ZoomOutIcon from "@lucide/svelte/icons/zoom-out";
   import Carousel from "./Carousel.svelte";
+  import Disc from "./Disc.svelte";
   import Drop from "./Drop.svelte";
   import GameList, { type Entry } from "./GameList.svelte";
-  import { ROWS, flatGrid, rowsGrid } from "./stage";
+  import { ROWS, flatGrid, rowsGrid, type DiscLook } from "./stage";
   import SettingsMenu from "./Settings.svelte";
   import SetupPanel from "./Setup.svelte";
   import { navSound, play, type Sound } from "./sounds";
@@ -103,7 +104,9 @@
     hslRgb,
     rgbHsl,
     searchTiles,
+    shellHex,
     shownTiles,
+    tileHue,
     type ArtFit,
     type CaseColor,
     type GameTile,
@@ -906,14 +909,15 @@
     else if (nav === "accept") storeItems[clampi(s.at, count)].run();
   }
 
-  // --- Case editor (R3): a game's cover, background and logo (Steam store and SteamGridDB
-  // choices) and its case colour ---
+  // --- Case editor (R3): a game's cover, disc, background and logo (Steam store and
+  // SteamGridDB choices) and its case colour ---
   type PickerKind = ArtKind | "case";
-  const ART_KINDS: PickerKind[] = ["grid", "hero", "logo", "case"];
-  const ART_LABEL: Record<PickerKind, string> = { grid: "Cover", hero: "Background", logo: "Logo", case: "Case" };
+  const ART_KINDS: PickerKind[] = ["grid", "disc", "hero", "logo", "case"];
+  const ART_LABEL: Record<PickerKind, string> = { grid: "Cover", disc: "Disc", hero: "Background", logo: "Logo", case: "Case" };
   /** What West puts back, per tab. */
   const RESET_LABEL: Record<PickerKind, string> = {
     grid: "Generated cover",
+    disc: "The cover on the disc",
     hero: "No background",
     logo: "No logo",
     case: "Automatic colour",
@@ -960,7 +964,7 @@
   /** What was picked since the editor opened, per tab (`null`: back to the automatic one;
    *  left out: untouched): marks the picks. Each pick goes to the agent at once (a picture
    *  starts downloading), so leaving the editor keeps everything. */
-  type Edits = { grid?: number | null; hero?: number | null; logo?: number | null; case?: Paint | null; fit?: ArtFit | null };
+  type Edits = { [K in ArtKind]?: number | null } & { case?: Paint | null; fit?: ArtFit | null; discFit?: ArtFit | null };
   let edits = $state<Edits>({});
   /** First-run setup is up until finished or skipped (Settings > System runs it again). */
   const setup = $derived(settingsSeen && !settings.ui.setup_done && !overlay && !playing && !midGame);
@@ -1000,11 +1004,9 @@
     if (!p) return [];
     const press = (nav: Nav) => () => picker && pickerNav(picker, nav);
     return some(
-      // A placement belongs to the saved cover: a newly picked one is placed after Save.
-      p.kind === "grid" && ui.case_header && !coverComing(p.id) && !!games.find((g) => g.id === p.id)?.grid &&
-        tool("north", "Adjust", CropIcon, press("settings")),
+      (p.kind === "grid" || p.kind === "disc") && canFit(p.id, p.kind === "disc") && tool("north", "Adjust", CropIcon, press("settings")),
       p.kind === "case" && tool("south", "Use colour", CheckIcon, press("accept")),
-      tool("west", p.kind === "grid" ? "Generated cover" : p.kind === "case" ? "Automatic" : "None", RotateCcwIcon, press("west")),
+      tool("west", p.kind === "grid" ? "Generated cover" : p.kind === "disc" ? "Use the cover" : p.kind === "case" ? "Automatic" : "None", RotateCcwIcon, press("west")),
       p.kind !== "case" && tool("rt", "Search", SearchIcon, press("search")),
       tool("east", "Done", XIcon, press("back")),
     );
@@ -1106,9 +1108,9 @@
     if (!picker && !fitFrom) artFound = new Map();
   });
 
-  /** Ask for all three kinds at once (the agent looks them up side by side). */
+  /** Ask for all kinds at once (the agent looks them up side by side). */
   function findArt(id: string, search?: string) {
-    for (const kind of ["grid", "hero", "logo"] as const) {
+    for (const kind of ["grid", "disc", "hero", "logo"] as const) {
       const key = artKey(id, kind, search);
       if (artFound.has(key)) continue;
       artFound.set(key, undefined);
@@ -1177,8 +1179,15 @@
     const left = artBusy.filter((b) => games.find((g) => g.id === b.id)?.[b.kind] === b.was);
     if (left.length !== artBusy.length) artBusy = left;
   });
-  /** A cover is on its way: placing the old one would be thrown away when it lands. */
-  const coverComing = (id: string) => artBusy.some((b) => b.id === id && b.kind === "grid");
+  /** The cover, or the print on the disc, can be placed. Not while a new one is on its way:
+   *  placing the old one would be thrown away when it lands. */
+  function canFit(id: string, disc: boolean): boolean {
+    const game = games.find((g) => g.id === id);
+    const kind = disc && (game?.disc || !game?.grid) ? "disc" : "grid"; // a disc without its own print shows the cover
+    const coming = (k: ArtKind) => artBusy.some((b) => b.id === id && b.kind === k);
+    // Covers are only placed under the case header; without it every cover fills.
+    return !!game?.[kind] && (disc || ui.case_header) && !coming(kind) && !(disc && coming("disc"));
+  }
 
   /** `id`: a choice's id; `null`: back to the generated cover. */
   function useArt(p: Picker, id: number | null) {
@@ -1187,6 +1196,7 @@
     edits[kind] = id;
     // A placement was made for the cover being replaced.
     if (kind === "grid") delete edits.fit;
+    if (kind === "disc" || (kind === "grid" && !games.find((g) => g.id === p.id)?.disc)) delete edits.discFit;
     void toAgent({ type: "set_art", game_id: p.id, kind, id });
     artBusy = artBusy.filter((b) => b.id !== p.id || b.kind !== kind);
     if (id === null) return;
@@ -1244,7 +1254,7 @@
         else useArt(p, null);
         return;
       case "settings":
-        if (p.kind === "grid" && !coverComing(p.id)) openFitEdit(p.id);
+        if (p.kind === "grid" || p.kind === "disc") openFitEdit(p.id, p.kind === "disc");
         return;
       case "search":
         if (p.kind !== "case") p.draft = p.search ?? "";
@@ -1255,9 +1265,10 @@
     }
   }
 
-  // --- Cover editor (Y on the Cover tab): place the art in the case's window ---
-  /** `fit`: where the input puts the cover; `shown`: gliding after it, on the case. */
-  type FitEdit = { id: string; fit: ArtFit; shown: ArtFit };
+  // --- Cover editor (Y on the Cover or Disc tab): place the art in the case's window or on
+  // the disc ---
+  /** `fit`: where the input puts the art; `shown`: gliding after it, on the case or disc. */
+  type FitEdit = { id: string; disc: boolean; fit: ArtFit; shown: ArtFit };
   let fitEdit = $state<FitEdit>();
   const FILL: ArtFit = { zoom: 100, x: 0, y: 0 };
   /** Move per D-pad / left-stick step (repeats while held), per mille; zoom per LB / RB,
@@ -1277,15 +1288,21 @@
   /** The case editor the cover editor was opened from: it comes back to it. */
   let fitFrom = $state<Picker>();
 
-  function openFitEdit(id: string) {
+  function openFitEdit(id: string, disc: boolean) {
     const game = games.find((g) => g.id === id);
-    // Placements only apply under the case header; without it every cover fills.
-    if (!game?.grid || !ui.case_header) return;
+    if (!game || !canFit(id, disc)) return;
     fitFrom = picker;
     picker = undefined;
-    const fit = game.art_fit ?? FILL;
-    fitEdit = { id, fit, shown: fit };
+    const fit = (disc ? game.disc_fit : game.art_fit) ?? FILL;
+    fitEdit = { id, disc, fit, shown: fit };
   }
+
+  const discLook = (t: GameTile, fit?: ArtFit): DiscLook => ({
+    hue: tileHue(t.id),
+    fav: !!t.favorite,
+    shell: shellHex(t, ui.case_color),
+    discFit: fit,
+  });
 
   /** Out of the cover editor, back to the case editor. */
   function closeFitEdit() {
@@ -1317,8 +1334,9 @@
       case "accept": {
         const fit = { zoom: Math.round(f.zoom), x: Math.round(f.x), y: Math.round(f.y) };
         const fill = fit.zoom === 100 && fit.x === 0 && fit.y === 0;
-        edits.fit = fill ? null : fit;
-        void toAgent({ type: "set_art_fit", game_id: e.id, fit: edits.fit });
+        const to = fill ? null : fit;
+        edits[e.disc ? "discFit" : "fit"] = to;
+        void toAgent({ type: "set_art_fit", game_id: e.id, fit: to, disc: e.disc });
         closeFitEdit();
         return;
       }
@@ -1877,7 +1895,7 @@
     {tiles}
     {focused}
     tilt={fitEdit ? [0, 0] : tilt}
-    editFit={fitEdit && { id: fitEdit.id, fit: fitEdit.shown }}
+    editFit={fitEdit && !fitEdit.disc ? { id: fitEdit.id, fit: fitEdit.shown } : undefined}
     header={ui.case_header}
     {layout}
     {brokenArt}
@@ -2048,9 +2066,13 @@
       {@render letterBoard(searchBoard, query, `${tiles.length} ${tiles.length === 1 ? "game" : "games"}`)}
     </div>
   {:else if fitEdit}
+    {@const game = fitEdit.disc && games.find((g) => g.id === fitEdit?.id)}
+    {#if game}
+      <div class="disc-edit"><Disc look={discLook(game, fitEdit.shown)} art={artUrl(game.disc ?? game.grid)} size={1024} /></div>
+    {/if}
     <footer>
       <p class="hints">
-        <span class="dim">Adjust cover</span>
+        <span class="dim">Adjust {fitEdit.disc ? "disc" : "cover"}</span>
         {#if keys}
           <span><kbd>{["up", "left", "down", "right"].map((a) => keyLabel(settings.ui.keys[a as KeyAction])).join("")}</kbd> Move</span>
           {@render act("lb", "Zoom out", ZoomOutIcon)}
@@ -2161,7 +2183,7 @@
           <p class="menu-subject">{picker.title}</p>
           {#each ART_KINDS as kind (kind)}
             <button
-              class={["menu-tab", { on: kind === picker.kind, edited: edits[kind] !== undefined || (kind === "grid" && edits.fit !== undefined) }]}
+              class={["menu-tab", { on: kind === picker.kind, edited: edits[kind] !== undefined || (kind === "grid" && edits.fit !== undefined) || (kind === "disc" && edits.discFit !== undefined) }]}
               tabindex="-1"
               onclick={() => picker && kind !== picker.kind && openPicker(picker, kind)}>{ART_LABEL[kind]}</button
             >
@@ -2213,6 +2235,7 @@
             </div>
           </div>
         {:else if pickerChoices.length > 0}
+          {@const game = games.find((g) => g.id === picker?.id)}
           <div class={["strip", picker.kind]}>
             {#each pickerChoices as choice, i (choice.id)}
               <button
@@ -2233,12 +2256,21 @@
                   }
                 }}
               >
-                <img
-                  src={artUrl(choice.thumb)}
-                  alt=""
-                  decoding="async"
-                  onerror={() => (brokenThumbs = { ...brokenThumbs, [choice.thumb]: true })}
-                />
+                {#if picker.kind === "disc" && game}
+                  <Disc
+                    look={discLook(game)}
+                    art={artUrl(choice.thumb)}
+                    size={512}
+                    onbroken={() => (brokenThumbs = { ...brokenThumbs, [choice.thumb]: true })}
+                  />
+                {:else}
+                  <img
+                    src={artUrl(choice.thumb)}
+                    alt=""
+                    decoding="async"
+                    onerror={() => (brokenThumbs = { ...brokenThumbs, [choice.thumb]: true })}
+                  />
+                {/if}
               </button>
             {/each}
           </div>
@@ -2902,6 +2934,16 @@
     margin: 0;
   }
 
+  /* Placing the print on a disc: the disc alone, over the cases. */
+  .disc-edit {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    place-content: center;
+    grid-template-rows: 62vh;
+    background: rgb(5 6 9 / 0.94);
+  }
+
   /* The case editor's page: the art (or the letter board, or the colours) fills it. */
   .strip,
   .status,
@@ -3005,6 +3047,10 @@
     outline-offset: 0.6vh;
     transition: outline-color 120ms ease-out;
     cursor: pointer;
+  }
+
+  .disc .thumb {
+    border-radius: 50%;
   }
 
   .hero .thumb {

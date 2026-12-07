@@ -7,12 +7,11 @@
   import { artUrl, type Motion } from "./agent";
   import { Drag, type Layout, type Spot } from "./grid";
   import {
-    CASE_COLOR,
-    caseHex,
     caseKey,
     featuredWhy,
     FEATURED,
     playtimeLabel,
+    shellHex,
     tileHue,
     SOURCE_LABEL as STORE,
     type ArtFit,
@@ -122,12 +121,6 @@
 
 
   // ponytail: only Xbox has a console source; map PlayStation to blue / Nintendo to red with their sources.
-  function shell(t: GameTile): string {
-    const c = t.case_color ?? caseColor;
-    if (c !== "platform") return caseHex(c);
-    return t.source === "xbox" ? CASE_COLOR.green : CASE_COLOR.black;
-  }
-
   /** Every case on stage has its print. */
   export function drawn(): boolean {
     return !!stage?.drawn;
@@ -216,7 +209,9 @@
           fit: editFit?.id === t.id ? editFit.fit : t.art_fit,
           header,
           fav: !!t.favorite,
-          shell: shell(t),
+          shell: shellHex(t, caseColor),
+          disc: artUrl(t.disc),
+          discFit: t.disc_fit,
           dim: !t.installed || !!t.hidden,
           hidden: !!t.hidden,
           update: !!t.update_pending,

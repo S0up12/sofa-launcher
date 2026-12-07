@@ -628,6 +628,8 @@ mod tests {
             grid: None,
             hero: None,
             logo: None,
+            disc: None,
+            disc_fit: None,
             icon: None,
         }
     }

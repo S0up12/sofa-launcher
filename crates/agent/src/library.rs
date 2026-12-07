@@ -234,8 +234,6 @@ impl LibraryStore {
         }
     }
 
-    /// Set where the game's cover sits in its case (`None`: automatic). Returns whether
-    /// anything changed.
     /// Remember the art picker's search for a game (`None`: back to the automatic match).
     pub fn set_art_search(&mut self, id: &str, search: Option<&str>) -> bool {
         let search = search.unwrap_or_default();
@@ -249,19 +247,24 @@ impl LibraryStore {
         }
     }
 
-    pub fn set_art_fit(&mut self, id: &str, fit: Option<ArtFit>) -> bool {
-        match self.library.get_mut(id) {
-            Some(game) if game.art_fit != fit => {
-                game.art_fit = fit;
-                self.save_library();
-                true
-            }
-            Some(_) => false,
-            None => {
-                tracing::warn!(id, "set art fit: unknown game");
-                false
-            }
+    /// Place a game's cover, or with `disc` the print on its disc (`None`: filling it).
+    /// Returns whether anything changed.
+    pub fn set_art_fit(&mut self, id: &str, fit: Option<ArtFit>, disc: bool) -> bool {
+        let Some(game) = self.library.get_mut(id) else {
+            tracing::warn!(id, "set art fit: unknown game");
+            return false;
+        };
+        let slot = if disc {
+            &mut game.art.disc_fit
+        } else {
+            &mut game.art_fit
+        };
+        if *slot == fit {
+            return false;
         }
+        *slot = fit;
+        self.save_library();
+        true
     }
 
     /// Give the game the real controller (`true`) or the virtual Xbox pad. Picking what
@@ -413,7 +416,10 @@ impl LibraryStore {
             return false;
         };
         // A game not installed got its cover only: the rest follows once it is installed.
-        game.art.searched = game.installed || files.is_empty();
+        // A disc says nothing about the rest.
+        if files.iter().all(|(kind, _)| *kind != ArtKind::Disc) {
+            game.art.searched = game.installed || files.is_empty();
+        }
         if files.is_empty() {
             self.save_library();
         }
@@ -430,15 +436,22 @@ impl LibraryStore {
         let Some(game) = self.library.get_mut(id) else {
             return false;
         };
-        game.art.searched = true;
+        if kind != ArtKind::Disc {
+            game.art.searched = true;
+        }
+        // A placement made for the old picture would not fit the new one. Without a print
+        // of its own the disc shows the cover.
         if kind == ArtKind::Grid {
-            // A placement made for the old cover would not fit the new one.
             game.art_fit = None;
+        }
+        if kind == ArtKind::Disc || (kind == ArtKind::Grid && game.art.disc.is_none()) {
+            game.art.disc_fit = None;
         }
         let slot = match kind {
             ArtKind::Grid => &mut game.art.grid,
             ArtKind::Hero => &mut game.art.hero,
             ArtKind::Logo => &mut game.art.logo,
+            ArtKind::Disc => &mut game.art.disc,
         };
         let old = std::mem::replace(slot, file);
         if let Some(old) = old
@@ -1196,9 +1209,9 @@ mod tests {
             x: 20,
             y: -40,
         };
-        assert!(store.set_art_fit("steam:1", Some(fit)));
-        assert!(!store.set_art_fit("steam:1", Some(fit)), "unchanged");
-        assert!(!store.set_art_fit("steam:9", None), "unknown");
+        assert!(store.set_art_fit("steam:1", Some(fit), false));
+        assert!(!store.set_art_fit("steam:1", Some(fit), false), "unchanged");
+        assert!(!store.set_art_fit("steam:9", None, false), "unknown");
         let mut saved = store_in(tmp.path());
         let g = saved.games().iter().find(|g| g.id == "steam:1").unwrap();
         assert_eq!(g.art_fit, Some(fit));
@@ -1206,6 +1219,45 @@ mod tests {
         assert_eq!(saved.games()[0].art_fit, Some(fit), "other art keeps it");
         assert!(saved.set_art("steam:1", ArtKind::Grid, None));
         assert_eq!(saved.games()[0].art_fit, None);
+    }
+
+    #[test]
+    fn a_disc_has_its_own_print_and_placement() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut store = store_in(tmp.path());
+        store.apply_scan(full_scan(vec![game(1, true, None)]));
+        let fit = Some(ArtFit {
+            zoom: 150,
+            x: 0,
+            y: 100,
+        });
+        // Printed with the cover: a new cover drops the placement.
+        assert!(store.set_art_fit("steam:1", fit, true));
+        assert_eq!(store.games()[0].art_fit, None, "the cover's stays");
+        assert!(store.set_art("steam:1", ArtKind::Grid, None));
+        assert_eq!(store.games()[0].art.disc_fit, None);
+        // Its own print: only a new print does.
+        let file = tmp.path().join("d.png");
+        assert!(store.add_art("steam:1", vec![(ArtKind::Disc, file.clone())]));
+        assert!(store.set_art_fit("steam:1", fit, true));
+        assert!(store.set_art("steam:1", ArtKind::Grid, None));
+        store.apply_scan(full_scan(vec![game(1, true, None)]));
+        let mut saved = store_in(tmp.path());
+        assert_eq!(saved.games()[0].art.disc, Some(file));
+        assert_eq!(saved.games()[0].art.disc_fit, fit);
+        assert!(saved.set_art("steam:1", ArtKind::Disc, None));
+        assert_eq!(saved.games()[0].art.disc_fit, None);
+    }
+
+    #[test]
+    fn picking_a_disc_does_not_stop_the_art_lookup() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut store = store_in(tmp.path());
+        store.apply_scan(full_scan(vec![game(1, true, None)]));
+        let disc = (ArtKind::Disc, tmp.path().join("d.png"));
+        assert!(store.add_art("steam:1", vec![disc]));
+        assert!(store.set_art("steam:1", ArtKind::Disc, None));
+        assert_eq!(store.art_lookups(true).len(), 1);
     }
 
     #[test]

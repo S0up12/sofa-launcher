@@ -246,7 +246,7 @@ fn steam_choice(appid: &str, kind: ArtKind) -> Choice {
     let url =
         |file: &str| format!("https://{STEAM_CDN}/store_item_assets/steam/apps/{appid}/{file}");
     let (full, thumb) = match kind {
-        ArtKind::Grid => ("library_600x900_2x.jpg", "library_600x900.jpg"),
+        ArtKind::Grid | ArtKind::Disc => ("library_600x900_2x.jpg", "library_600x900.jpg"),
         ArtKind::Hero => ("library_hero.jpg", "library_hero.jpg"),
         ArtKind::Logo => ("logo.png", "logo.png"),
     };
@@ -379,18 +379,25 @@ fn best_hit(title: &str, json: &serde_json::Value) -> Option<(u64, String)> {
     ))
 }
 
-/// Static, safe-for-work images of `kind` for SteamGridDB game `game`, best first.
+/// Static, safe-for-work images of `kind` for SteamGridDB game `game`, best first. It has no
+/// discs: the square covers (nothing much is cut off), then the portrait ones.
 fn list(key: &str, game: u64, kind: ArtKind) -> Result<Vec<Choice>> {
     let (path, extra) = match kind {
         ArtKind::Grid => ("grids", "&dimensions=600x900,342x482,660x930"),
         ArtKind::Hero => ("heroes", ""),
         ArtKind::Logo => ("logos", ""),
+        ArtKind::Disc => ("grids", "&dimensions=1024x1024,512x512"),
     };
     let json = api(
         key,
         &format!("/api/v2/{path}/game/{game}?types=static&nsfw=false&humor=false{extra}"),
     )?;
-    Ok(parse_list(&json))
+    let mut found = parse_list(&json);
+    if kind == ArtKind::Disc && found.len() < MAX_CHOICES {
+        found.extend(list(key, game, ArtKind::Grid)?);
+        found.truncate(MAX_CHOICES);
+    }
+    Ok(found)
 }
 
 fn parse_list(json: &serde_json::Value) -> Vec<Choice> {
@@ -476,6 +483,7 @@ fn kind_name(kind: ArtKind) -> &'static str {
         ArtKind::Grid => "grid",
         ArtKind::Hero => "hero",
         ArtKind::Logo => "logo",
+        ArtKind::Disc => "disc",
     }
 }
 
@@ -733,7 +741,10 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(name, "Portal 2");
-        assert!(!list(&key, game, ArtKind::Grid).unwrap().is_empty());
+        let covers = list(&key, game, ArtKind::Grid).unwrap();
+        assert!(!covers.is_empty());
+        let discs = list(&key, game, ArtKind::Disc).unwrap();
+        assert!(!covers.contains(&discs[0]), "square ones first");
         assert!(game_id(&key, "epic:x", "Hades", None).unwrap().is_some());
         let (_, name) = game_id(&key, "steam:620", "Portal 2", Some("half-life 2"))
             .unwrap()

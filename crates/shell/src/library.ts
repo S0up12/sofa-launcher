@@ -43,6 +43,10 @@ export type GameTile = {
   hero?: string;
   /** Local path of the transparent title logo. */
   logo?: string;
+  /** Local path of the disc's own print; none prints the cover. */
+  disc?: string;
+  /** The user's placement of the disc's print. */
+  disc_fit?: ArtFit;
   /** Local path of the square list icon. */
   icon?: string;
   /** The user's case colour for this game; none follows the setting. */
@@ -146,6 +150,13 @@ export const canInstall = (t: GameTile) => t.installed || t.source === "steam" |
 /** A case colour as `#rrggbb` (the stage's and CSS's). */
 export function caseHex(c: Exclude<CaseColor, "platform">): string {
   return typeof c === "string" ? CASE_COLOR[c] : `#${c.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+}
+
+/** The plastic of a game's case: its own colour, else the setting's. */
+export function shellHex(t: GameTile, setting: CaseColor): string {
+  const c = t.case_color ?? setting;
+  if (c !== "platform") return caseHex(c);
+  return t.source === "xbox" ? CASE_COLOR.green : CASE_COLOR.black;
 }
 
 export function hexRgb(hex: string): Rgb {

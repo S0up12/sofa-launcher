@@ -266,6 +266,9 @@ export type Look = {
   artPath?: string;
   /** Where the art sits in the window; none: filling it. */
   fit?: ArtFit;
+  /** The disc's own print (image URL; none: the cover), and where it sits on the disc. */
+  disc?: string;
+  discFit?: ArtFit;
   /** The white band with the wordmark over the top of the cover. */
   header: boolean;
   fav: boolean;
@@ -276,6 +279,9 @@ export type Look = {
   update: boolean;
   installed: boolean;
 };
+
+/** What a disc's print depends on besides its picture. */
+export type DiscLook = Pick<Look, "hue" | "fav" | "shell" | "discFit">;
 
 export type Item = { key: string; look: Look; place: Place; focused: boolean };
 export type Options = {
@@ -998,9 +1004,27 @@ export class Stage {
   }
 
   private paintDisc(c: Case) {
-    const img = c.img?.complete && c.img.naturalWidth ? c.img : undefined;
-    drawDisc(this.discCanvas, c.look!, img);
-    this.discTex.needsUpdate = true;
+    const look = c.look!;
+    const print = (img?: HTMLImageElement) => {
+      drawDisc(this.discCanvas, look, img);
+      this.discTex.needsUpdate = true;
+    };
+    // The cover, also until the disc's own print is there (the lid is still closed then) and
+    // when that cannot be read.
+    print(c.img?.complete && c.img.naturalWidth ? c.img : undefined);
+    if (!look.disc) return;
+    const own = new Image();
+    own.crossOrigin = "anonymous";
+    own.src = look.disc;
+    own.decode().then(
+      () => {
+        if (this.discKey !== c.key || c.look !== look) return;
+        print(own);
+        this.dirty = true;
+        this.wake();
+      },
+      () => {},
+    );
   }
 
   /** Matches canvas, camera and floor to the stage; true when anything moved. */
@@ -1626,7 +1650,7 @@ function drawSpine(c: HTMLCanvasElement, look: Look) {
 
 /** The disc as printed: a silver rim, a white label with the cover above a line in the case
  *  colour, the wordmark under it, and the clear hub round the hole. */
-function drawDisc(c: HTMLCanvasElement, look: Look, img?: HTMLImageElement) {
+export function drawDisc(c: HTMLCanvasElement, look: DiscLook, img?: HTMLImageElement) {
   const g = c.getContext("2d")!;
   const R = c.width / 2;
   const at = (r: number) => {
@@ -1654,9 +1678,19 @@ function drawDisc(c: HTMLCanvasElement, look: Look, img?: HTMLImageElement) {
   g.clip();
   const s = 2 * 0.94 * R;
   if (img) {
-    const k = Math.max(s / img.naturalWidth, s / img.naturalHeight);
-    const [iw, ih] = [img.naturalWidth * k, img.naturalHeight * k];
-    g.drawImage(img, R - iw / 2, R - ih / 2, iw, ih);
+    // Filling the disc, or where the user put it; what that leaves open shows a blurred fill.
+    const f = look.discFit ?? FILL;
+    const cover = Math.max(s / img.naturalWidth, s / img.naturalHeight);
+    const put = (k: number, x = 0, y = 0) => {
+      const [iw, ih] = [img.naturalWidth * k, img.naturalHeight * k];
+      g.drawImage(img, R - iw / 2 + x, R - ih / 2 + y, iw, ih);
+    };
+    if (look.discFit) {
+      g.filter = `blur(${0.04 * R}px) brightness(0.7)`;
+      put(cover * 1.1);
+      g.filter = "none";
+    }
+    put((cover * f.zoom) / 100, (f.x / 1000) * s, (f.y / 1000) * s);
   } else {
     g.fillStyle = cssGradient(g, 2 * R, 2 * R, 165, [
       [0, `hsl(${look.hue} 50% 34%)`],

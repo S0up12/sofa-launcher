@@ -71,6 +71,13 @@ pub struct Art {
     pub hero: Option<PathBuf>,
     /// Transparent title logo.
     pub logo: Option<PathBuf>,
+    /// The user's print for the disc; `None` prints the cover.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub disc: Option<PathBuf>,
+    /// The user's placement of the disc's print; `None` fills the disc. Cleared when what
+    /// is printed changes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub disc_fit: Option<ArtFit>,
     /// Square icon.
     pub icon: Option<PathBuf>,
     /// The icon was looked up (apart from `searched`: libraries from before icons have that

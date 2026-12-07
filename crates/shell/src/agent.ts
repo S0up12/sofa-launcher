@@ -641,7 +641,8 @@ export type AgentCommand =
   | { type: "set_settings"; changes: [string, unknown][] }
   /** `null`: back to the case colour setting. */
   | { type: "set_case_color"; game_id: string; color: CaseColor | null }
-  | { type: "set_art_fit"; game_id: string; fit: ArtFit | null }
+  /** `disc`: of the print on the disc, not the cover. */
+  | { type: "set_art_fit"; game_id: string; fit: ArtFit | null; disc?: boolean }
   /** `path`: a JSON pointer into [`Settings`], e.g. `/ui/hints`. */
   | { type: "set_setting"; path: string; value: unknown }
   // First-run setup; answered through `onSetup`.
@@ -717,7 +718,7 @@ export async function toAgent(msg: AgentCommand): Promise<void> {
     }
     if (msg.type === "set_art_fit") {
       const game = mockGames.find((g) => g.id === msg.game_id);
-      if (game) game.art_fit = msg.fit ?? undefined;
+      if (game) game[msg.disc ? "disc_fit" : "art_fit"] = msg.fit ?? undefined;
       mockChanged();
     }
     if (msg.type === "set_power_mode") {
@@ -773,7 +774,7 @@ export function onUpdate(handler: (state: UpdateState) => void): () => void {
 
 // --- Case editor (art) -------------------------------------------------------------------------
 
-export type ArtKind = "grid" | "hero" | "logo";
+export type ArtKind = "grid" | "disc" | "hero" | "logo";
 /** SteamGridDB choices for one game and kind; `problem` says why there are none (no key,
  *  offline). `search`: the request's; `game`: the SteamGridDB game they are for. */
 export type ArtChoices = {
@@ -863,7 +864,7 @@ function mockIcon(i: number): string {
 
 /** A flat SVG standing in for a SteamGridDB image in the browser preview. */
 function mockThumb(kind: ArtKind, i: number): string {
-  const [w, h] = kind === "grid" ? [200, 300] : kind === "hero" ? [384, 124] : [300, 100];
+  const [w, h] = kind === "grid" ? [200, 300] : kind === "disc" ? [300, 300] : kind === "hero" ? [384, 124] : [300, 100];
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="100%" height="100%" fill="hsl(${i * 47} 45% ${kind === "logo" ? 0 : 35}%)" fill-opacity="${kind === "logo" ? 0 : 1}"/><text x="50%" y="55%" font-family="sans-serif" font-size="${h / 4}" font-weight="700" fill="#fff" text-anchor="middle">${kind} ${i + 1}</text></svg>`;
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }

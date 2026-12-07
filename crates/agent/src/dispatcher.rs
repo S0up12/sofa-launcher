@@ -137,6 +137,7 @@ pub enum Action {
     SetArtFit {
         game_id: String,
         fit: Option<ArtFit>,
+        disc: bool,
     },
     /// Hide or un-hide a library game.
     SetHidden {
@@ -356,9 +357,10 @@ fn decide_shell(msg: &ToAgent) -> Vec<Action> {
             game_id: game_id.clone(),
             color: *color,
         }],
-        ToAgent::SetArtFit { game_id, fit } => vec![Action::SetArtFit {
+        ToAgent::SetArtFit { game_id, fit, disc } => vec![Action::SetArtFit {
             game_id: game_id.clone(),
             fit: *fit,
+            disc: *disc,
         }],
         ToAgent::Hide { game_id } => vec![Action::SetHidden {
             game_id: game_id.clone(),
@@ -1000,8 +1002,8 @@ impl Dispatcher {
                 ToAgent::SetCaseColor { game_id, color } => {
                     tracing::info!(game_id, ?color, "case colour requested");
                 }
-                ToAgent::SetArtFit { game_id, fit } => {
-                    tracing::info!(game_id, ?fit, "art fit requested");
+                ToAgent::SetArtFit { game_id, fit, disc } => {
+                    tracing::info!(game_id, ?fit, disc, "art fit requested");
                 }
                 ToAgent::Hide { game_id } => tracing::info!(game_id, "hide requested"),
                 ToAgent::Unhide { game_id } => tracing::info!(game_id, "unhide requested"),
@@ -2152,8 +2154,8 @@ impl Dispatcher {
                     self.library_changed();
                 }
             }
-            Action::SetArtFit { game_id, fit } => {
-                if self.library.set_art_fit(&game_id, fit) {
+            Action::SetArtFit { game_id, fit, disc } => {
+                if self.library.set_art_fit(&game_id, fit, disc) {
                     self.library_changed();
                 }
             }

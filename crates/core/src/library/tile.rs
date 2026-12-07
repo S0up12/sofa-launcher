@@ -47,6 +47,12 @@ pub struct GameTile {
     /// Transparent title logo (local file path).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub logo: Option<String>,
+    /// The disc's own print (local file path); none prints the cover.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disc: Option<String>,
+    /// The user's placement of the disc's print.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disc_fit: Option<ArtFit>,
     /// Square icon for the game list (local file path).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
@@ -92,6 +98,8 @@ impl From<&Game> for GameTile {
             grid: path(&game.art.grid),
             hero: path(&game.art.hero),
             logo: path(&game.art.logo),
+            disc: path(&game.art.disc),
+            disc_fit: game.art.disc_fit,
             icon: path(&game.art.icon),
             case_color: game.case_color,
             art_fit: game.art_fit,

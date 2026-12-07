@@ -76,6 +76,8 @@ pub enum ArtKind {
     Hero,
     /// Transparent title logo.
     Logo,
+    /// What is printed on the disc (square covers first).
+    Disc,
 }
 
 /// One image the art picker offers: SteamGridDB's id and a local thumbnail.
@@ -341,10 +343,13 @@ pub enum ToAgent {
         game_id: String,
         color: Option<CaseColor>,
     },
-    /// Where a game's cover sits in its case (`None`: filling the window).
+    /// Where a game's cover sits in its case, or with `disc` the art on its disc (`None`:
+    /// filling it).
     SetArtFit {
         game_id: String,
         fit: Option<ArtFit>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        disc: bool,
     },
     /// Change one setting from the launcher's menu: `path` is a JSON pointer such as
     /// `/ui/hints` (see [`crate::settings::Settings::with_change`]).
@@ -594,8 +599,17 @@ mod tests {
                         x: -50,
                         y: 30,
                     }),
+                    disc: false,
                 },
                 r#"{"type":"set_art_fit","game_id":"epic:x","fit":{"zoom":120,"x":-50,"y":30}}"#,
+            ),
+            (
+                ToAgent::SetArtFit {
+                    game_id: "epic:x".into(),
+                    fit: None,
+                    disc: true,
+                },
+                r#"{"type":"set_art_fit","game_id":"epic:x","fit":null,"disc":true}"#,
             ),
         ];
         for (msg, json) in cases {
@@ -711,6 +725,9 @@ mod tests {
             grid: art("grid"),
             hero: art("hero"),
             logo: art("logo"),
+            // Only there for games the user gave one.
+            disc: None,
+            disc_fit: None,
             icon: None,
             case_color: Some(CaseColor::Platform),
             art_fit: None,
