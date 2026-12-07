@@ -417,7 +417,7 @@
           choices: ON_OFF,
           note: "At launch the case opens and the disc spins out; off, the game starts at once",
         },
-        { label: "Fades", path: "/ui/fades", choices: ON_OFF, note: "Backgrounds and panels fade and slide in; off, they appear at once" },
+        { label: "Fades", path: "/ui/fades", choices: ON_OFF, note: "Backgrounds and panels fade and slide in, the focus flows from button to button; off, all at once" },
         {
           label: "Sounds",
           path: "/ui/sounds",
@@ -452,6 +452,15 @@
           note: "The other stick scrolls",
         },
         { label: "Pointer speed", path: "/input/mouse_speed", min: 100, max: 6000, step: 100, show: String },
+        {
+          label: "Pointer size",
+          path: "/input/pointer_size",
+          min: 50,
+          max: 300,
+          step: 25,
+          show: (v) => (v === 100 ? "Automatic" : `${v}%`),
+          note: "Automatic fits the screen: larger on a TV. Only while the controller moves the mouse",
+        },
         {
           label: "Precision curve",
           path: "/input/mouse_curve",

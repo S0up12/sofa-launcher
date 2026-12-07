@@ -81,6 +81,7 @@
   import ZoomInIcon from "@lucide/svelte/icons/zoom-in";
   import ZoomOutIcon from "@lucide/svelte/icons/zoom-out";
   import Carousel from "./Carousel.svelte";
+  import Drop from "./Drop.svelte";
   import GameList, { type Entry } from "./GameList.svelte";
   import { ROWS, flatGrid, rowsGrid } from "./stage";
   import SettingsMenu from "./Settings.svelte";
@@ -1926,11 +1927,13 @@
   >
     {#snippet actions(_: GameTile)}
       <div class="row down">
+        <Drop at={clampi(detailAt, detailTools.length)} motion={motion.fades} />
         {#each detailTools as t, i (t.label)}{@render icon(t, i === clampi(detailAt, detailTools.length), () => (detailAt = i))}{/each}
       </div>
     {/snippet}
     {#snippet banner(_: GameTile)}
       <div class="buttons">
+        <Drop at={zone === "games" ? bannerButton : -1} motion={motion.fades} />
         {#each [{ label: "Play", Icon: PlayIcon }, { label: "More info", Icon: InfoIcon }] as { label, Icon }, i (label)}
           <button
             class={{ on: zone === "games" && bannerButton === i }}
@@ -1954,6 +1957,7 @@
     {#snippet tools(_: GameTile)}
       {#if !panel && !fitEdit && (!typing || listSearch)}
         <div class={["row", { down: layout === "shelf" }]} inert={discOut}>
+          <Drop at={zone === "tools" ? clampi(toolAt, gameTools.length) : -1} motion={motion.fades} />
           {#each gameTools as t, i (t.label)}{@render icon(t, zone === "tools" && i === clampi(toolAt, gameTools.length), () => {
               zone = "tools";
               toolAt = i;
@@ -1989,6 +1993,7 @@
     </span>
     {#if !fitEdit && !selected && !discOut && !panel && (!typing || listSearch)}
       <nav class="row bar down">
+        <Drop at={zone === "bar" ? clampi(barAt, barTools.length) : -1} motion={motion.fades} />
         {#each barTools as t, i (t.label)}{@render icon(t, zone === "bar" && i === clampi(barAt, barTools.length), () => {
             zone = "bar";
             barAt = i;
@@ -2494,35 +2499,44 @@
 
   /* The banner's buttons. */
   .buttons {
+    --drop-radius: var(--radius-m);
+    position: relative;
+    isolation: isolate;
     display: flex;
     gap: 1.6vh;
     margin-top: 1vh;
   }
 
   .buttons button {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 1.2vh;
     height: 6.4vh;
     padding: 0 3vh;
     border: 0;
-    border-radius: var(--radius-m);
-    background: rgb(40 44 54 / 0.85);
+    background: none;
     color: var(--ink);
     font: inherit;
     font-size: 2.6vh;
     font-weight: 600;
     cursor: pointer;
-    transition:
-      background 120ms,
-      color 120ms,
-      transform 120ms;
+    transition: color 120ms;
+  }
+
+  /* Its own surface lies under the droplet, its label over it: so no transform or opacity
+     on the button itself. */
+  .buttons button::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -2;
+    border-radius: var(--radius-m);
+    background: rgb(40 44 54 / 0.85);
   }
 
   .buttons button.on {
-    background: var(--focus);
     color: var(--stage);
-    transform: scale(1.06);
   }
 
   .buttons :global(svg) {
@@ -2536,9 +2550,26 @@
 
   /* A row of icons: the top bar, under a title, under the details. */
   .row {
+    position: relative;
+    isolation: isolate;
     display: inline-flex;
     gap: 0.6vw;
     margin-top: 1.2vh;
+  }
+
+  /* There the droplet (Drop.svelte) is the light behind the icon, and only the selected one
+     has it: the mouse selects what it moves onto. */
+  .row .icon {
+    background: none;
+  }
+
+  .row .icon:hover:not(.on) {
+    color: inherit;
+    transform: none;
+  }
+
+  .row .icon:hover:not(.on) .badge {
+    opacity: 0;
   }
 
   .bar {
