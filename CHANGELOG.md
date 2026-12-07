@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.2.0 - 2026-12-07
+
+### Features
+- **shell:** Drag through the cases, fade and blur backgrounds
+- **site:** Wheel through the demo, still wall, Ko-fi only
+- **shell:** Choose which layouts the layout button goes through
+- **shell:** Add a Desktop layout with a game list and a flat wall
+- **shell:** Open store launchers from within sofa
+- **shell:** Add the Rows layout and load cases faster
+- **shell:** Hero with trailers on top of the Rows layout
+
+### Fixes
+- **tv:** Switch the TV on when the agent starts right after sign-in
+- **tv:** Keep a session open so the TV goes off at sleep
+- **agent:** Return to full-screen and Steam games from Guide
+- **deps:** Update serde_json to 1.0.157
 ## v0.1.2 - 2026-12-05
 
 ### Fixes

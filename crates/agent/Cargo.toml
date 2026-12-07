@@ -13,9 +13,9 @@ native-tls = "0.2.18"
 serde_json = "1.0.154"
 socket2 = "0.6.5"
 sofa-core = { path = "../core" }
-sofa-input = { version = "0.1.0", path = "../input" }
-sofa-osk = { version = "0.1.0", path = "../osk" }
-sofa-tv = { version = "0.1.0", path = "../tv" }
+sofa-input = { path = "../input" }
+sofa-osk = { path = "../osk" }
+sofa-tv = { path = "../tv" }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "io-util", "sync", "time"] }
 tracing = "0.1.44"
 tracing-appender = "0.2.5"

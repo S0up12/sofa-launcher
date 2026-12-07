@@ -8,7 +8,7 @@ license.workspace = true
 
 [dependencies]
 sdl3 = { version = "0.22.1", features = ["build-from-source-static"] }
-sofa-core = { version = "0.1.0", path = "../core" }
+sofa-core = { path = "../core" }
 thiserror = "2.0.21"
 vigem-client = "0.1.4"
 tracing = "0.1.44"
