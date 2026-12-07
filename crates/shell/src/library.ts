@@ -193,3 +193,42 @@ export const SOURCE_LABEL: Record<Source, string> = {
   folder: "PC",
   manual: "PC",
 };
+
+/** A row of the Rows layout. `extra`: its games are in their store's row too. */
+export type Line = { id: string; name: string; tiles: GameTile[]; extra?: boolean };
+
+/** Most games under Continue playing. */
+const RECENT_MAX = 12;
+
+/**
+ * `tiles` as rows: the last played, the favourites and one per store (own folders and manual
+ * entries are both "PC"), in the order of `tiles`; no empty ones. Every game is in exactly one
+ * store row, the last it is in. `storesOnly`: for a search or a list of favourites.
+ */
+export function libraryLines(tiles: GameTile[], storesOnly: boolean): Line[] {
+  const recent = tiles
+    .filter((t) => t.installed && t.last_played)
+    .sort((a, b) => b.last_played! - a.last_played!)
+    .slice(0, RECENT_MAX);
+  const extras: Line[] = storesOnly
+    ? []
+    : [
+        { id: "recent", name: "Continue playing", tiles: recent, extra: true },
+        { id: "favorites", name: "Favourites", tiles: tiles.filter((t) => t.favorite), extra: true },
+      ];
+  const stores = [...new Set(Object.values(SOURCE_LABEL))].map(
+    (name): Line => ({ id: name, name, tiles: tiles.filter((t) => SOURCE_LABEL[t.source] === name) }),
+  );
+  return [...extras, ...stores].filter((l) => l.tiles.length > 0);
+}
+
+/** A game's case in `line`. In its store's row it is the same case as in the other layouts. */
+export const caseKey = (line: Line, tile: GameTile) => (line.extra ? `${line.id}/${tile.id}` : tile.id);
+
+/** Where game `id` is: in row `lineId`, or else in its store's. */
+export function spotOf(lines: Line[], lineId: string, id: string | undefined): { line: number; col: number } {
+  const has = (l: Line) => l.tiles.some((t) => t.id === id);
+  const own = lines.findIndex((l) => l.id === lineId && has(l));
+  const line = own >= 0 ? own : Math.max(0, lines.map(has).lastIndexOf(true));
+  return { line, col: Math.max(0, lines[line]?.tiles.findIndex((t) => t.id === id) ?? 0) };
+}

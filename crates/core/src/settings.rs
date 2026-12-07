@@ -109,6 +109,7 @@ impl Settings {
             &mut looks.coverflow,
             &mut looks.shelf,
             &mut looks.wall,
+            &mut looks.rows,
             &mut looks.desktop,
         ] {
             look.logo_size = look.logo_size.map(|v| v.clamp(50, 150));
@@ -219,6 +220,8 @@ pub enum CaseLayout {
     Coverflow,
     Shelf,
     Wall,
+    /// A row each for the last played, the favourites and every store.
+    Rows,
     /// A game list beside a flat wall, for keyboard and mouse.
     Desktop,
 }
@@ -340,6 +343,7 @@ pub struct LayoutLooks {
     pub coverflow: LayoutLook,
     pub shelf: LayoutLook,
     pub wall: LayoutLook,
+    pub rows: LayoutLook,
     pub desktop: LayoutLook,
 }
 

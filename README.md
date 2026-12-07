@@ -36,7 +36,7 @@ The games shown are made up; these are the covers sofa generates for a game with
 ## Features
 
 - **One library.** Steam, Epic, GOG, EA, Ubisoft, Battle.net, Rockstar and Xbox games in one place,
-  as game cases in Coverflow, Shelf or Wall. Sort by recent, title, most played or favourites.
+  as game cases in Coverflow, Shelf, Wall or Rows. Sort by recent, title, most played or favourites.
 - **Sign in with the pad.** At the lock screen sofa shows a number pad, so you enter your Windows PIN
   with the controller.
 - **TV on, TV off.** Pair a Samsung TV once; it switches on when the PC wakes and off when it sleeps.

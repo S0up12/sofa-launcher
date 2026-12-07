@@ -67,6 +67,7 @@
   import ImageIcon from "@lucide/svelte/icons/image";
   import ImagesIcon from "@lucide/svelte/icons/images";
   import PanelLeftIcon from "@lucide/svelte/icons/panel-left";
+  import Rows3Icon from "@lucide/svelte/icons/rows-3";
   import LayoutGridIcon from "@lucide/svelte/icons/layout-grid";
   import ListFilterIcon from "@lucide/svelte/icons/list-filter";
   import PlayIcon from "@lucide/svelte/icons/play";
@@ -80,13 +81,15 @@
   import ZoomOutIcon from "@lucide/svelte/icons/zoom-out";
   import Carousel from "./Carousel.svelte";
   import GameList, { type Entry } from "./GameList.svelte";
-  import { flatGrid } from "./stage";
+  import { ROWS, flatGrid, rowsGrid } from "./stage";
   import SettingsMenu from "./Settings.svelte";
   import SetupPanel from "./Setup.svelte";
   import { navSound, play, type Sound } from "./sounds";
   import { glyph, KEY_ICON, keyLabel, tool, type Button, type Tool } from "./glyphs";
-  import { LAYOUT_LABEL, WALL_ROWS, layoutsOn, moveFocus, moveInLayout, pointerMoved, scrolledWall, shiftedWall, topFor, type Layout, type Nav } from "./grid";
+  import { LAYOUT_LABEL, WALL_ROWS, lastTop, layoutsOn, moveFocus, moveInLayout, moveInRows, pointerMoved, scrolledWall, shiftedWall, topFor, type Layout, type Nav, type Spot } from "./grid";
   import {
+    libraryLines,
+    spotOf,
     VIEWS,
     VIEW_LABEL,
     canInstall,
@@ -231,6 +234,7 @@
     const on = wheeled > 0;
     wheeled = 0;
     if (desk && browsing()) return scrollDesk(on ? 1 : -1);
+    if (lined && browsing()) return (d === event.deltaY ? scrollRows : scrollRow)(on ? 1 : -1);
     const library = !overlay && !menu && !stores && !picker && !selected && !typing;
     // On the (still) wall the wheel shifts it a column, as left/right do.
     const nav: Nav = fitEdit
@@ -319,6 +323,7 @@
     coverflow: GalleryHorizontalIcon,
     shelf: GalleryHorizontalEndIcon,
     wall: LayoutGridIcon,
+    rows: Rows3Icon,
     desktop: PanelLeftIcon,
   };
 
@@ -367,6 +372,69 @@
     deskTop = to.top;
     focusIndex(to.focused);
     sound(navSound(dir > 0 ? "down" : "up"));
+  }
+
+  // --- Rows: the last played, the favourites and every store, each in a row ------------
+  const lined = $derived(layout === "rows");
+  const rowsFit = $derived(rowsGrid(width && height ? (100 * width) / height : 178));
+  const lines = $derived(lined ? libraryLines(tiles, view === "favorites" || !!query) : []);
+  /** The row the focus is in: a game can be in more than one. Not there: its store's. */
+  let lineId = $state("recent");
+  const spot = $derived(spotOf(lines, lineId, focusedTile?.id));
+  /** First row in view, and by row its first case in view. As `deskTop`. */
+  let rowsTop = $state(0);
+  let rowStarts = $state<Record<string, number>>({});
+  const starts = $derived(
+    lines.map((l) => Math.min(rowStarts[l.id] ?? 0, lastTop(l.tiles.length, 1, rowsFit.cols))),
+  );
+  $effect(() => {
+    void selected;
+    const { line, col } = spot;
+    const l = lines[line];
+    if (!l) return;
+    const { cols } = rowsFit;
+    untrack(() => {
+      // The mouse may point at the part cases at the edges as they are.
+      const more = pointedAt ? 1 : 0;
+      rowsTop = topFor(line, rowsTop, lines.length, 1, ROWS.seen, ROWS.seen + more);
+      const start = starts[line];
+      rowStarts[l.id] = topFor(pointedAt ? Math.max(col, start) : col, start, l.tiles.length, 1, cols, cols + more);
+    });
+  });
+
+  function focusSpot({ line, col }: Spot) {
+    const l = lines[line];
+    if (!l) return;
+    lineId = l.id;
+    focusedId = l.tiles[col]?.id;
+  }
+
+  /** The wheel: a row on, the focus along on the same place on screen. */
+  function scrollRows(dir: 1 | -1) {
+    showCursor();
+    if (awake()) return;
+    const to = scrolledWall(spot.line, rowsTop, dir, lines.length, 1, ROWS.seen);
+    if (!to) return;
+    pointedAt = true;
+    zone = "games";
+    const nav = dir > 0 ? "down" : "up";
+    rowsTop = to.top;
+    focusSpot(moveInRows(spot, nav, lines.map((l) => l.tiles.length), starts));
+    sound(navSound(nav));
+  }
+
+  /** A drag or the wheel sideways: the focused row a case on. */
+  function scrollRow(dir: 1 | -1) {
+    showCursor();
+    if (awake()) return;
+    const l = lines[spot.line];
+    const to = l && scrolledWall(spot.col, starts[spot.line], dir, l.tiles.length, 1, rowsFit.cols);
+    if (!to) return;
+    pointedAt = true;
+    zone = "games";
+    rowStarts[l.id] = to.top;
+    focusSpot({ line: spot.line, col: to.focused });
+    sound(navSound(dir > 0 ? "right" : "left"));
   }
 
   const entries = $derived.by((): Entry[] => {
@@ -440,7 +508,8 @@
 
   /** Start focus: the middle case in coverflow (as many tucked away on each side), else the first. */
   function home() {
-    focusIndex(layout === "coverflow" ? Math.floor((tiles.length - 1) / 2) : 0);
+    if (lined) focusSpot({ line: 0, col: 0 });
+    else focusIndex(layout === "coverflow" ? Math.floor((tiles.length - 1) / 2) : 0);
     // A disc that is out keeps its case in view (the library can arrive after it).
     if (playing) focusedId = playing;
   }
@@ -559,12 +628,17 @@
     }
   }
 
+  function focusNeighbour() {
+    const [list, at] = lined ? [lines[spot.line].tiles, spot.col] : [tiles, focused];
+    focusedId = (list[at + 1] ?? list[at - 1] ?? tiles[focused + 1] ?? tiles[focused - 1])?.id;
+  }
+
   function toggleHidden(tile: GameTile | undefined) {
     if (!tile) return;
     const hide = !tile.hidden;
     if (hide && !showHidden) {
       // The tile is about to disappear: keep the focus on its neighbour.
-      focusedId = (tiles[focused + 1] ?? tiles[focused - 1])?.id;
+      focusNeighbour();
     }
     void setHidden(tile.id, hide);
   }
@@ -1203,7 +1277,7 @@
     return () => cancelAnimationFrame(raf);
   });
 
-  /** The picker's focus, or Desktop's, came from the mouse. */
+  /** The picker's focus, or Desktop's or Rows', came from the mouse. */
   let pointedAt = false;
 
   /** What changed on screen: a press that changes nothing (L2 in Settings, Left at the
@@ -1317,8 +1391,10 @@
     if (zone === "list" && !desk) zone = "games";
     // Where up leaves the cases for the bar, and down for the game's icons.
     const { cols } = flat;
-    const atTop = desk ? focused < cols : layout !== "wall" || focused % WALL_ROWS === 0;
-    const atBottom = desk
+    const atTop = lined ? spot.line === 0 : desk ? focused < cols : layout !== "wall" || focused % WALL_ROWS === 0;
+    const atBottom = lined
+      ? spot.line === lines.length - 1
+      : desk
       ? Math.floor(focused / cols) === Math.floor((tiles.length - 1) / cols)
       : layout !== "wall" || focused % WALL_ROWS === WALL_ROWS - 1 || focused === tiles.length - 1;
     if (zone === "list") {
@@ -1350,7 +1426,10 @@
         selected = tile?.id;
         return;
       case "menu":
-        if (tile) void setFavorite(tile.id, !tile.favorite);
+        if (!tile) return;
+        // It leaves the Favourites row: stay there, on its neighbour.
+        if (tile.favorite && lines[spot.line]?.id === "favorites" && lines[spot.line].tiles.length > 1) focusNeighbour();
+        void setFavorite(tile.id, !tile.favorite);
         return;
       case "view":
         toggleHidden(tile);
@@ -1387,6 +1466,7 @@
         return;
       default:
         if (wallStill && (nav === "left" || nav === "right")) shiftWall(nav === "left" ? -1 : 1);
+        else if (layout === "rows") focusSpot(moveInRows(spot, nav, lines.map((l) => l.tiles.length), starts));
         else if (layout === "desktop") focusIndex(moveFocus(focused, nav, tiles.length, flat.cols));
         else focusIndex(moveInLayout(focused, nav, tiles.length, layout));
     }
@@ -1462,15 +1542,17 @@
 
   /** A click on the focused case opens its details (there: plays it); on another case it
    *  focuses that one (Desktop: opens it too, as the mouse is at home there). */
-  function onTileClick(index: number) {
+  function onTileClick(index: number, line?: string) {
     zone = "games";
     const tile = tiles[index];
     if (desk && !selected && !playing) {
       if (!browsing()) return;
       if (listSearch) leaveSearch();
       focusedId = selected = tile?.id;
-    } else if (index !== focused) {
-      if (!selected) focusIndex(index);
+    } else if (index !== focused || (line && line !== lines[spot.line]?.id)) {
+      if (selected) return;
+      if (line) lineId = line;
+      focusIndex(index);
     } else if (selected === tile?.id) tryLaunch(tile);
     else selected = tile?.id;
   }
@@ -1717,9 +1799,11 @@
     anchor={wallStill ? wallCol * WALL_ROWS : undefined}
     {flat}
     top={deskTop}
-    onhover={(i) => {
+    rows={lined ? { lines, at: spot, top: rowsTop, starts, grid: rowsFit } : undefined}
+    onhover={(i, line) => {
       if (!browsing()) return;
-      pointedAt = desk;
+      pointedAt = desk || lined;
+      if (line) lineId = line;
       // A case at the far edge would turn the whole wall to it (a jump).
       if (wallStill && Math.abs(Math.floor(i / WALL_ROWS) - wallCol) > WALL_SEEN) return;
       zone = "games";
@@ -1728,6 +1812,7 @@
     ondrag={(dir) => {
       if (!browsing()) return;
       if (desk) return scrollDesk(dir);
+      if (lined) return scrollRow(dir);
       keys = true;
       zone = "games";
       handleNav(dir > 0 ? "right" : "left");
@@ -1864,7 +1949,7 @@
     {#key notice.n}
       <!-- Drops in from above, sinks away below. -->
       <p
-        class={["notice", { wall: layout === "wall" || desk }]}
+        class={["notice", { wall: layout === "wall" || desk || lined }]}
         aria-live="polite"
         in:fly={{ y: "-1.5vh", duration: motion.fades ? 300 : 0 }}
         out:fly={{ y: "1.5vh", duration: motion.fades ? 300 : 0 }}
@@ -1875,7 +1960,7 @@
   {/if}
   <!-- The case editor shows all its buttons itself. -->
   {#if !keys && settings.ui.hints !== "hidden" && !typing && !fitEdit && !picker}
-    <p class={["legend", settings.ui.hints, { beside: desk && !selected && !playing }]}><span>{@render key("south")} Select</span><span>{@render key("east")} Back</span></p>
+    <p class={["legend", settings.ui.hints, { beside: (desk || lined) && !selected && !playing }]}><span>{@render key("south")} Select</span><span>{@render key("east")} Back</span></p>
   {/if}
   {/if}
   {#if overlay}
@@ -2324,7 +2409,7 @@
     opacity: 0.7;
   }
 
-  /* Desktop has the game's icons (up to four) in that corner: left of them. */
+  /* Desktop and Rows have the game's icons (up to four) in that corner: left of them. */
   .legend.beside:not(.top) {
     right: calc(5vw + 4 * 5vh + 3 * 0.6vw + 3vh);
     bottom: 4.5vh;

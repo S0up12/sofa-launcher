@@ -159,7 +159,7 @@ export const DEFAULT_SETTINGS: Settings = {
     },
     developer_mode: false,
     showcase_mode: false,
-    layouts: { coverflow: { ...NO_LOOK }, shelf: { ...NO_LOOK }, wall: { ...NO_LOOK }, desktop: { ...NO_LOOK } },
+    layouts: { coverflow: { ...NO_LOOK }, shelf: { ...NO_LOOK }, wall: { ...NO_LOOK }, rows: { ...NO_LOOK }, desktop: { ...NO_LOOK } },
     presets: [],
   },
   input: { enabled: true, mouse_stick: "right", deadzone: 0.15, mouse_speed: 1400, mouse_curve: 2, scroll_speed: 12, osk_pointer: false },

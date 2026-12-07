@@ -57,13 +57,15 @@ export function pointerMoved(e: MouseEvent): boolean {
 /** Carousel layouts, cycled with L3 (`layout`). */
 export const STAGE_LAYOUTS = ["coverflow", "shelf", "wall"] as const;
 export type StageLayout = (typeof STAGE_LAYOUTS)[number];
-/** Desktop: a game list beside a flat wall that scrolls up and down (`flatGrid` in stage.ts). */
-export const LAYOUTS = [...STAGE_LAYOUTS, "desktop"] as const;
+/** Rows: one under the other, by what is in them (`libraryLines`, `rowsGrid` in stage.ts).
+ *  Desktop: a game list beside a flat wall that scrolls up and down (`flatGrid`). */
+export const LAYOUTS = [...STAGE_LAYOUTS, "rows", "desktop"] as const;
 export type Layout = (typeof LAYOUTS)[number];
 export const LAYOUT_LABEL: Record<Layout, string> = {
   coverflow: "Coverflow",
   shelf: "Shelf",
   wall: "Wall",
+  rows: "Rows",
   desktop: "Desktop",
 };
 
@@ -122,6 +124,20 @@ export function topFor(focused: number, top: number, count: number, cols: number
   return Math.max(0, Math.min(lastTop(count, cols, rows), row, Math.max(top, row - seen + 1)));
 }
 
+/** A case in the Rows layout: which row, and which case in it. */
+export type Spot = { line: number; col: number };
+
+/**
+ * `spot` moved in rows of `sizes` cases, each scrolled to its own `starts`. Up and down go to
+ * the case on the same place on screen (a shorter row: its last one); all edges stop.
+ */
+export function moveInRows({ line, col }: Spot, nav: Nav, sizes: number[], starts: number[]): Spot {
+  if (nav === "left" || nav === "right") return { line, col: moveFocus(col, nav, sizes[line], sizes[line]) };
+  const to = moveFocus(line, nav, sizes.length, 1);
+  if (to === line) return { line, col };
+  return { line: to, col: Math.max(0, Math.min(sizes[to] - 1, starts[to] + col - starts[line])) };
+}
+
 /**
  * A mouse or finger drag over the cases, in whole steps. `started` from the first real
  * movement on: its release is then no click, however short the drag.
@@ -129,11 +145,13 @@ export function topFor(focused: number, top: number, count: number, cols: number
 export class Drag {
   static readonly SLOP = 8;
   started = false;
-  constructor(
-    private from: number,
-    /** Pixels per step. */
-    private readonly step: number,
-  ) {}
+  private from: number;
+  private readonly step: number;
+  /** `step`: pixels per step. */
+  constructor(from: number, step: number) {
+    this.from = from;
+    this.step = step;
+  }
   /** Steps since the last call: + to the next cases (dragged left, or up), - back. */
   to(x: number): number {
     if (Math.abs(x - this.from) >= Drag.SLOP) this.started = true;

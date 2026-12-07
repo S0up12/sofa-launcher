@@ -5,18 +5,20 @@
   import { onMount, type Snippet } from "svelte";
   import { fade, fly } from "svelte/transition";
   import { artUrl, type Motion } from "./agent";
-  import { Drag, type Layout } from "./grid";
+  import { Drag, type Layout, type Spot } from "./grid";
   import {
     CASE_COLOR,
     caseHex,
+    caseKey,
     playtimeLabel,
     tileHue,
     SOURCE_LABEL as STORE,
     type ArtFit,
     type CaseColor,
     type GameTile,
+    type Line,
   } from "./library";
-  import { Stage, place, placeFlat, span, spanFlat, type Flat, type Item } from "./stage";
+  import { ROWS, Stage, place, placeFlat, placeRows, span, spanFlat, type Flat, type Item, type RowsGrid } from "./stage";
   import { playTrailer } from "./trailer";
 
   type Props = {
@@ -26,14 +28,18 @@
     /** Art files (by path) that failed to load: shown as the generated cover / title text. */
     brokenArt: Record<string, true>;
     onbroken: (path: string) => void;
-    onpick: (index: number) => void;
+    /** `line`: the id of its row, in the Rows layout. */
+    onpick: (index: number, line?: string) => void;
     /** The wall's middle column (as a case index); the focus's when not given. */
     anchor?: number;
     /** Desktop's flat wall, scrolled to row `top`. */
     flat: Flat;
     top: number;
-    /** The mouse came over another case (the walls only: the rows would slide under it). */
-    onhover?: (index: number) => void;
+    /** The Rows layout: its rows, the focus in them (`focused`'s game), the first row in view
+     *  and the first case in view of each. */
+    rows?: { lines: Line[]; at: Spot; top: number; starts: number[]; grid: RowsGrid };
+    /** The mouse came over another case (the walls and Rows only: the others would slide under it). */
+    onhover?: (index: number, line?: string) => void;
     /** The cases were dragged a step: 1 to the next, -1 back. */
     ondrag?: (dir: 1 | -1) => void;
     /** Background blur, percent. */
@@ -83,6 +89,7 @@
     anchor,
     flat,
     top,
+    rows,
     blur,
     backlight,
     reflections,
@@ -131,15 +138,44 @@
     return () => s.destroy();
   });
 
-  const range = $derived(layout === "desktop" ? spanFlat(top, flat) : span(focused, layout, anchor ?? focused));
+  const tile = $derived((rows ? rows.lines[rows.at.line]?.tiles[rows.at.col] : tiles[focused]) as GameTile | undefined);
+  /** The focused case (in Rows a game can have more than one). */
+  const tileKey = $derived(rows && tile ? caseKey(rows.lines[rows.at.line], tile) : tile?.id);
+  /** The case that shows game `id`'s details or disc. */
+  const caseOf = (id: string | undefined) => (id !== undefined && id === tile?.id ? tileKey : id);
+
+  /** Only the cases near the view; two past it either side, so a step glides in. */
+  function rowItems({ lines, at, top, starts, grid }: NonNullable<typeof rows>) {
+    return lines.flatMap((l, i) => {
+      if (i < top - 1 || i > top + ROWS.seen) return [];
+      const lo = Math.max(0, starts[i] - 2);
+      return l.tiles.slice(lo, starts[i] + grid.cols + 2).map((tile, j) => {
+        const on = i === at.line && lo + j === at.col;
+        return { tile, key: caseKey(l, tile), focused: on, place: placeRows(i - top, lo + j - starts[i], on, grid) };
+      });
+    });
+  }
+
+  const range = $derived(layout === "rows" ? [0, 0] : layout === "desktop" ? spanFlat(top, flat) : span(focused, layout, anchor ?? focused));
   $effect(() => {
     const [lo, hi] = range;
-    const items: Item[] = tiles.slice(lo, hi).map((t, j) => {
-      const i = lo + j;
+    const placed = rows
+      ? rowItems(rows)
+      : tiles.slice(lo, hi).map((tile, j) => {
+          const i = lo + j;
+          return {
+            tile,
+            key: tile.id,
+            focused: i === focused,
+            place:
+              layout === "desktop" || layout === "rows"
+                ? placeFlat(i, focused, top, flat)
+                : place(i, focused, layout, anchor ?? focused),
+          };
+        });
+    const items: Item[] = placed.map(({ tile: t, ...at }) => {
       return {
-        key: t.id,
-        focused: i === focused,
-        place: layout === "desktop" ? placeFlat(i, focused, top, flat) : place(i, focused, layout, anchor ?? focused),
+        ...at,
         look: {
           title: t.title,
           store: STORE[t.source],
@@ -163,12 +199,10 @@
       still: !motion.cases,
       disc: motion.disc,
       glint: motion.glint,
-      selected,
-      playing,
+      selected: caseOf(selected),
+      playing: caseOf(playing),
       restored,
       asleep: asleep || hidden,
-      // A whole row comes in at once: spread out, so scrolling stays smooth.
-      paints: layout === "desktop" ? 1 : undefined,
     });
   });
   // The mouse over the focused case turns it like the right stick (the stick wins while
@@ -198,11 +232,12 @@
   function down(e: PointerEvent) {
     if (e.button !== 0) return;
     // About a case's width on the wall, less in the rows, where the cases overlap.
-    // Desktop: a row, up or down.
+    // Desktop: a row, up or down. Rows: a case, along the row.
+    // ponytail: no dragging from row to row; the wheel does that.
     drag =
       layout === "desktop"
         ? new Drag(e.clientY, (innerHeight * flat.rowStep) / 100)
-        : new Drag(e.clientX, innerHeight * (layout === "wall" ? 0.13 : 0.07));
+        : new Drag(e.clientX, innerHeight * (rows ? rows.grid.colStep / 100 : layout === "wall" ? 0.13 : 0.07));
     dragged = false;
     canvas.setPointerCapture(e.pointerId);
   }
@@ -216,11 +251,8 @@
   function hover(x: number, y: number, over: boolean) {
     if (drag) return; // the case under the cursor changes with every step
     const key = over ? stage?.pick(x, y) : undefined;
-    if (key && (layout === "wall" || layout === "desktop") && key !== tile?.id) {
-      const i = tiles.findIndex((t) => t.id === key);
-      if (i >= 0) onhover?.(i);
-    }
-    const b = over && tile ? stage?.box(tile.id) : undefined;
+    if (key && (layout === "wall" || layout === "desktop" || rows) && key !== tileKey) to(key, onhover);
+    const b = over && tileKey ? stage?.box(tileKey) : undefined;
     const pct = (v: number) => Math.max(-100, Math.min(100, v * 100 * MOUSE_TILT));
     const inside = b && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
     const next: [number, number] = inside
@@ -229,14 +261,19 @@
     if (next[0] !== mouseTilt[0] || next[1] !== mouseTilt[1]) mouseTilt = next;
   }
 
+  /** Tell `then` which game (and row) the case `key` is. */
+  function to(key: string, then?: (index: number, line?: string) => void) {
+    const line = rows?.lines.find((l) => l.tiles.some((t) => caseKey(l, t) === key));
+    const i = tiles.findIndex((t) => (line ? caseKey(line, t) : t.id) === key);
+    if (i >= 0) then?.(i, line?.id);
+  }
+
   function pick(e: MouseEvent) {
     if (dragged) return;
     const key = stage?.pick(e.clientX, e.clientY);
-    const i = key === undefined ? -1 : tiles.findIndex((t) => t.id === key);
-    if (i >= 0) onpick(i);
+    if (key !== undefined) to(key, onpick);
   }
 
-  const tile = $derived(tiles[focused] as GameTile | undefined);
   const hero = $derived(artUrl(tile?.hero));
   const logo = $derived(tile?.logo && !brokenArt[tile.logo] ? artUrl(tile.logo) : undefined);
 
@@ -355,13 +392,14 @@
   class={[
     "stage",
     layout,
+    (layout === "desktop" || layout === "rows") && "flat",
     playing && "playing",
     ((tile && tile.id === selected) || discOut) && "lowered",
     !motion.cases && "still",
     hidden && "gone",
   ]}
   style:--logo-scale={logoSize / 100}
-  style:--wall="{flat.left}vh"
+  style:--wall="{rows ? rows.grid.left : flat.left}vh"
 >
   <div class={["hero", { off: trailerOn, cut: !motion.fades }]} style:--blur="{blur * 0.04}vh">
     <div bind:this={heroes} ontransitionend={heroFaded}></div>
@@ -381,6 +419,19 @@
   {/if}
 
   <div class="floor" bind:this={floor}></div>
+  {#if rows}
+    <!-- Under the canvas: the focused case comes out over its row's name. -->
+    <div class="names">
+      {#each rows.lines as l, i (l.id)}
+        <h3
+          class={{ on: i === rows.at.line, off: i < rows.top || i > rows.top + ROWS.seen }}
+          style:transform="translateY({ROWS.top + (i - rows.top) * ROWS.step}vh)"
+        >
+          {l.name}
+        </h3>
+      {/each}
+    </div>
+  {/if}
   <!-- Mouse picking only; the pad drives focus through the agent. -->
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <canvas
@@ -618,24 +669,61 @@
     text-align: left;
   }
 
-  /* Desktop: one line under the flat wall, the title at its left and the buttons in the
+  /* Desktop and Rows: one line under the cases, the title at its left and the buttons in the
      corner at the right (App's legend goes between them). */
-  .desktop {
+  .flat {
     /* As the details, and the stage's FLAT. */
     --floor: 73%;
   }
 
+  .names {
+    position: absolute;
+    inset: 0;
+    transition: opacity 200ms ease-out;
+  }
+
+  .names h3 {
+    position: absolute;
+    top: 0;
+    left: var(--wall);
+    margin: 0;
+    font-size: 2.6vh;
+    line-height: 1.2;
+    font-weight: 600;
+    color: var(--ink-muted);
+    text-shadow: 0 0.2vh 1vh rgb(0 0 0 / 0.8);
+    transition:
+      transform 450ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      opacity 200ms ease-out,
+      color 200ms ease-out;
+  }
+
+  .names .on {
+    color: var(--ink);
+  }
+
+  .names .off,
+  :is(.lowered, .playing) .names {
+    opacity: 0;
+  }
+
+  .still .names,
+  .still .names h3 {
+    transition: none;
+  }
+
   /* No floor to stand on. */
-  .desktop:not(.lowered)::before {
+  .flat:not(.lowered)::before {
     content: none;
   }
 
   /* The rows scroll away under the header and the title. */
-  .desktop:not(.lowered, .playing) canvas {
+  .flat:not(.lowered, .playing) canvas,
+  .names {
     mask-image: linear-gradient(transparent 11vh, #000 14vh, #000 84vh, transparent 89vh);
   }
 
-  .desktop:not(.lowered, .playing) .info {
+  .flat:not(.lowered, .playing) .info {
     left: var(--wall);
     bottom: 3vh;
     height: 8vh;
@@ -647,12 +735,12 @@
     text-align: left;
   }
 
-  .desktop:not(.lowered, .playing) .info h2 {
+  .flat:not(.lowered, .playing) .info h2 {
     font-size: 3vh;
     line-height: 1.2;
   }
 
-  .desktop:not(.lowered, .playing) .info .logo {
+  .flat:not(.lowered, .playing) .info .logo {
     --logo-size: calc(8vh * var(--logo-scale));
     display: block;
     max-height: 5vh;
@@ -660,7 +748,7 @@
     object-position: left;
   }
 
-  .desktop:not(.lowered, .playing) .info p {
+  .flat:not(.lowered, .playing) .info p {
     margin: 0;
     min-height: 2.8vh;
     font-size: 2vh;
@@ -669,7 +757,7 @@
     text-overflow: ellipsis;
   }
 
-  .desktop:not(.lowered, .playing) .info :global(.row) {
+  .flat:not(.lowered, .playing) .info :global(.row) {
     grid-area: 1 / 2 / 3 / 3;
     margin: 0;
   }

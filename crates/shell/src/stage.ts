@@ -188,21 +188,30 @@ export function flatGrid(width: number): Flat {
 /** Where case `i` stands on the flat wall scrolled to row `top`. */
 export function placeFlat(i: number, focused: number, top: number, g: Flat): Place {
   const row = Math.floor(i / g.cols) - top;
-  const on = i === focused;
+  return placeStraight(
+    i === focused,
+    g.left + (i % g.cols) * g.colStep + (g.colStep - FLAT.gapX) / 2 - g.width / 2,
+    FLAT.top + row * g.rowStep + g.caseH / 2,
+    g.caseH,
+    // A row either side is ready, unseen, for the next step.
+    row >= 0 && row <= g.rows,
+  );
+}
+
+/** A case seen from right in front: its middle at `x` from the screen's, `middle` from the top. */
+function placeStraight(on: boolean, x: number, middle: number, caseH: number, seen: boolean): Place {
   const pop = on ? FLAT_POP.s : 1;
   // Nearer the eye (150 away) a case looks larger: undone, so `pop` is what it grows.
   const z = on ? FLAT_POP.z : 0;
-  const h = g.caseH * pop * ((150 - z) / 150);
-  const middle = FLAT.top + row * g.rowStep + g.caseH / 2;
+  const h = caseH * pop * ((150 - z) / 150);
   return {
-    x: g.left + (i % g.cols) * g.colStep + (g.colStep - FLAT.gapX) / 2 - g.width / 2,
+    x,
     y: FLAT.floor - middle - h / 2,
     z,
     ry: 0,
     s: h / H,
     straight: true,
-    // A row either side is ready, unseen, for the next step.
-    opacity: row < 0 || row > g.rows ? 0 : 1,
+    opacity: seen ? 1 : 0,
     reflect: false,
   };
 }
@@ -210,6 +219,34 @@ export function placeFlat(i: number, focused: number, top: number, g: Flat): Pla
 /** As `span`, for the flat wall. */
 export function spanFlat(top: number, g: Flat): [number, number] {
   return [Math.max(0, (top - 1) * g.cols), (top + g.rows + 2) * g.cols];
+}
+
+/** The Rows layout, in vh: the first row's name from the top, the cases under it, the next
+ *  row, and the whole rows in view (the name and a part of the next one show under them). */
+export const ROWS = { top: 14, head: 4.5, caseH: 25, step: 32, seen: 2, gapX: 2 };
+
+/** The rows for a window, in vh: the whole cases in view per row (a part of the next one shows
+ *  in the margin either side), from `left`. */
+export type RowsGrid = { left: number; cols: number; colStep: number; width: number };
+
+/** `width` in vh. */
+export function rowsGrid(width: number): RowsGrid {
+  const left = 0.05 * width; // the safe area, as the header
+  const caseW = (ROWS.caseH * W) / H;
+  const room = width - 2 * left + ROWS.gapX;
+  const cols = Math.max(1, Math.floor(room / (caseW + ROWS.gapX)));
+  return { left, cols, colStep: room / cols, width };
+}
+
+/** Where a case stands, `row` rows under the first in view and `col` cases from its row's first. */
+export function placeRows(row: number, col: number, on: boolean, g: RowsGrid): Place {
+  return placeStraight(
+    on,
+    g.left + col * g.colStep + (ROWS.caseH * W) / H / 2 - g.width / 2,
+    ROWS.top + row * ROWS.step + ROWS.head + ROWS.caseH / 2,
+    ROWS.caseH,
+    row >= 0 && row <= ROWS.seen,
+  );
 }
 
 /** What is printed on a case. */
@@ -254,8 +291,6 @@ export type Options = {
   /** Nothing to draw (a game in front, or the Guide menu over it): no frames, everything
    *  stays as it is until woken. */
   asleep?: boolean;
-  /** Cases painted per frame (default PAINTS_PER_FRAME). */
-  paints?: number;
 };
 
 /** One animated value: springs (with a little overshoot) or eases toward `to`. */
@@ -299,6 +334,9 @@ type Case = {
   pending: boolean;
   /** Printed for its current game: hidden until then. */
   painted: boolean;
+  /** The `sig` its print and its backlight show. */
+  printed?: string;
+  lit?: string;
   /** Seconds before a new case starts to come in (it also waits for its print). */
   wait: number;
   look?: Look;
@@ -346,8 +384,7 @@ const SHEEN = 40;
 /** Backlight canvas: px per vh, and the room it gets round the case for the blur. */
 const GLOW_PX = 3;
 const GLOW_PAD = 15;
-/** Cases painted per frame (a paint is a few ms), and cases kept for reuse. */
-const PAINTS_PER_FRAME = 2;
+/** Cases kept for reuse, with their print. */
 const POOL = 40;
 /** Fade-out rate (per second) of cases leaving the stage; fading in stays at 10. */
 const FADE_OUT = 30;
@@ -513,12 +550,14 @@ export class Stage {
     const seen = new Set<string>();
     this.focusedKey = undefined;
     const entering: Case[] = [];
-    for (const it of items) {
+    const sigs = items.map((it) => JSON.stringify(it.look));
+    const wanted = new Set(sigs);
+    for (const [i, it] of items.entries()) {
       seen.add(it.key);
       let c = this.cases.get(it.key);
       const fresh = !c;
-      c ??= this.make(it.key);
-      this.restyle(c, it.look);
+      c ??= this.make(it.key, sigs[i], wanted);
+      this.restyle(c, it.look, sigs[i]);
       const alone = opts.playing ?? opts.selected;
       const mine = it.key === alone;
       c.home = it.place;
@@ -533,7 +572,10 @@ export class Stage {
       c.dark.to = it.focused || mine ? 0 : 1;
       c.glowOp.to = it.focused && opts.backlight && !opts.playing ? 0.85 : 0;
       c.mirror.visible = opts.reflections && p.reflect;
-      if (it.focused) this.focusedKey = it.key;
+      if (it.focused) {
+        this.focusedKey = it.key;
+        if (c.painted) this.light(c);
+      }
       // The lid belongs to the disc animation, which runs even when cases jump.
       if (fresh || opts.still) for (const ch of channels(c)) if (ch !== c.open || !this.discMoves) ch.snap();
       if (opts.restored && it.key === opts.playing) c.open.snap();
@@ -687,9 +729,18 @@ export class Stage {
     return { root, lid: lp, lidMesh: l, tray: t, meshes: [t, s, l] };
   }
 
-  private make(key: string): Case {
-    const reused = this.pool.pop();
+  /** A case for `key`: one put away with this very print, or the longest unused one whose
+   *  print is not `wanted` now, or a new one. */
+  private make(key: string, sig: string, wanted: Set<string>): Case {
+    let i = this.pool.findIndex((c) => c.printed === sig);
+    if (i < 0) i = this.pool.findIndex((c) => !wanted.has(c.printed ?? ""));
+    const reused = i < 0 ? undefined : this.pool.splice(i, 1)[0];
     if (reused) {
+      if (reused.printed !== sig) {
+        reused.img = undefined;
+        reused.sig = "";
+        reused.painted = false;
+      }
       reused.key = key;
       for (const m of reused.body.meshes) m.userData.key = key;
       this.world.add(reused.root);
@@ -813,13 +864,15 @@ export class Stage {
       this.discR.removeFromParent();
     }
     c.root.removeFromParent();
-    c.img = undefined;
-    c.sig = "";
-    c.painted = false;
-    this.toPaint.delete(c);
+    // Kept with its print, so a game that comes back (another view, scrolling back) is there
+    // at once: drawing one and getting it to the GPU costs a frame.
+    if (this.toPaint.delete(c) || c.printed !== c.sig) {
+      c.img = undefined;
+      c.printed = undefined;
+    }
     this.cases.delete(c.key);
-    if (this.pool.length < POOL) this.pool.push(c);
-    else this.dispose(c);
+    this.pool.push(c);
+    if (this.pool.length > POOL) this.dispose(this.pool.shift()!);
   }
 
   /** Frees a case's textures and materials (its geometry is shared). */
@@ -829,8 +882,7 @@ export class Stage {
   }
 
   /** Redraws the printed parts when what is printed changed. */
-  private restyle(c: Case, look: Look) {
-    const sig = JSON.stringify(look);
+  private restyle(c: Case, look: Look, sig: string) {
     if (sig === c.sig) return;
     c.sig = sig;
     c.look = look;
@@ -878,12 +930,15 @@ export class Stage {
     this.wake();
   }
 
-  /** Paints the waiting cases nearest the focus, a few per frame; true if more wait. */
+  /** Paints the waiting case nearest the focus; true if more wait. One per frame: with two,
+   *  a new view dropped several times as many frames. */
   private paintSome(): boolean {
-    const near = [...this.toPaint].sort((a, b) => distance(a.home) - distance(b.home));
-    for (const c of near.slice(0, this.opts.paints ?? PAINTS_PER_FRAME)) {
-      this.toPaint.delete(c);
-      this.paint(c);
+    // Those out of sight last.
+    const far = (c: Case) => distance(c.home) + (c.home.opacity ? 0 : 1e6);
+    const [next] = [...this.toPaint].sort((a, b) => far(a) - far(b));
+    if (next) {
+      this.toPaint.delete(next);
+      this.paint(next);
     }
     return this.toPaint.size > 0;
   }
@@ -893,22 +948,37 @@ export class Stage {
     const img = c.img?.complete && c.img.naturalWidth ? c.img : undefined;
     drawFront(c.front, look, img);
     drawSpine(c.spineCanvas, look);
-    const g = c.glowCanvas.getContext("2d")!;
-    g.clearRect(0, 0, c.glowCanvas.width, c.glowCanvas.height);
-    g.filter = `blur(${5 * GLOW_PX}px) saturate(1.8) brightness(1.25)`;
-    const pad = GLOW_PAD * GLOW_PX;
-    g.drawImage(c.front, ART.x, ART.y, ART.w, ART.h, pad, pad, W * GLOW_PX, H * GLOW_PX);
     // To the GPU now: left to the first frame that shows them, a row painted while out of
     // sight would go up all at once.
-    for (const t of c.textures) {
-      t.needsUpdate = true;
-      this.renderer.initTexture(t);
-    }
+    const [front, spine] = c.textures;
+    this.upload(front);
+    this.upload(spine);
+    // Art still on its way: this is not the print to keep.
+    c.printed = c.img && !c.img.complete ? undefined : c.sig;
+    c.lit = undefined;
+    if (c.key === this.focusedKey) this.light(c);
     if (this.discKey === c.key) this.paintDisc(c);
     // Shown from now on (animate checks again).
     c.painted = true;
     c.pending = true;
     this.dirty = true;
+  }
+
+  /** The backlight, from the front's colours: only the focused case needs one. */
+  private light(c: Case) {
+    if (!this.opts.backlight || (c.lit && c.lit === c.printed)) return;
+    const g = c.glowCanvas.getContext("2d")!;
+    g.clearRect(0, 0, c.glowCanvas.width, c.glowCanvas.height);
+    g.filter = `blur(${5 * GLOW_PX}px) saturate(1.8) brightness(1.25)`;
+    const pad = GLOW_PAD * GLOW_PX;
+    g.drawImage(c.front, ART.x, ART.y, ART.w, ART.h, pad, pad, W * GLOW_PX, H * GLOW_PX);
+    this.upload(c.textures[2]);
+    c.lit = c.printed;
+  }
+
+  private upload(t: THREE.Texture) {
+    t.needsUpdate = true;
+    this.renderer.initTexture(t);
   }
 
   private paintDisc(c: Case) {
