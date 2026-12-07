@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.3.0 - 2026-12-07
+
+### Features
+- **shell:** Let the focus flow between buttons as a droplet
+- **input:** Fit the mouse pointer to the screen, with a size setting
+- **shell:** Pick and place the art on a game's disc
 ## v0.2.0 - 2026-12-07
 
 ### Features
