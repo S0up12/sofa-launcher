@@ -98,6 +98,8 @@ export type Settings = {
     mouse_stick: "left" | "right";
     deadzone: number;
     mouse_speed: number;
+    /** Percent of what fits the screen, while the controller moves the pointer. */
+    pointer_size: number;
     mouse_curve: number;
     scroll_speed: number;
     /** The on-screen keyboard is typed on with the pointer; off, with the D-pad. */
@@ -162,7 +164,7 @@ export const DEFAULT_SETTINGS: Settings = {
     layouts: { coverflow: { ...NO_LOOK }, shelf: { ...NO_LOOK }, wall: { ...NO_LOOK }, rows: { ...NO_LOOK }, desktop: { ...NO_LOOK } },
     presets: [],
   },
-  input: { enabled: true, mouse_stick: "right", deadzone: 0.15, mouse_speed: 1400, mouse_curve: 2, scroll_speed: 12, osk_pointer: false },
+  input: { enabled: true, mouse_stick: "right", deadzone: 0.15, mouse_speed: 1400, pointer_size: 100, mouse_curve: 2, scroll_speed: 12, osk_pointer: false },
   startup: { run_at_logon: true, open_shell_at_logon: true },
   shell: { console_selector: true, keep_while_playing: false, return_after_game: true },
   tv: null,

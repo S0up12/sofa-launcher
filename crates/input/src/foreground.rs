@@ -11,7 +11,7 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForMonitor,
-    MDT_EFFECTIVE_DPI, SetThreadDpiAwarenessContext,
+    MDT_EFFECTIVE_DPI, MDT_RAW_DPI, SetThreadDpiAwarenessContext,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GWL_STYLE, GetClassNameW, GetCursorPos, GetDesktopWindow, GetForegroundWindow,
@@ -116,12 +116,43 @@ pub(crate) fn cursor_display_scale() -> f32 {
     }
 }
 
+/// Height of the monitor under the cursor in pixels, and in inches if the screen tells.
+pub(crate) fn cursor_display_height() -> Option<(i32, Option<f32>)> {
+    let _dpi = PerMonitorDpi::enter();
+    // SAFETY: read-only queries with valid out-pointers.
+    unsafe {
+        let mut pt = POINT::default();
+        GetCursorPos(&mut pt).ok()?;
+        let monitor = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+        let mut info = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if !GetMonitorInfoW(monitor, &mut info).as_bool() {
+            return None;
+        }
+        let height = info.rcMonitor.bottom - info.rcMonitor.top;
+        let (mut x, mut y) = (0u32, 0u32);
+        let known = GetDpiForMonitor(monitor, MDT_RAW_DPI, &mut x, &mut y).is_ok() && y > 0;
+        Some((height, known.then(|| height as f32 / y as f32)))
+    }
+}
+
+/// Where the cursor is.
+pub(crate) fn cursor_at() -> Option<(i32, i32)> {
+    let _dpi = PerMonitorDpi::enter();
+    let mut pt = POINT::default();
+    // SAFETY: writes one POINT.
+    unsafe { GetCursorPos(&mut pt) }.ok()?;
+    Some((pt.x, pt.y))
+}
+
 /// Temporarily makes the current thread per-monitor DPI aware, so window, monitor and
 /// cursor coordinates are all physical pixels; restores the previous context on drop.
-struct PerMonitorDpi(DPI_AWARENESS_CONTEXT);
+pub(crate) struct PerMonitorDpi(DPI_AWARENESS_CONTEXT);
 
 impl PerMonitorDpi {
-    fn enter() -> Self {
+    pub(crate) fn enter() -> Self {
         // SAFETY: only changes this thread's DPI context; restored in Drop.
         Self(unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) })
     }

@@ -21,7 +21,7 @@ pub mod epic;
 pub mod folders;
 pub mod gog;
 pub mod model;
-mod registry;
+pub mod registry;
 pub mod rockstar;
 pub mod scan;
 pub mod steam;

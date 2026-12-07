@@ -51,6 +51,7 @@ const SHELL_WRITABLE: &[&str] = &[
     "/input/mouse_stick",
     "/input/deadzone",
     "/input/mouse_speed",
+    "/input/pointer_size",
     "/input/mouse_curve",
     "/input/scroll_speed",
     "/input/osk_pointer",
@@ -98,6 +99,7 @@ impl Settings {
         let i = &mut s.input;
         i.deadzone = i.deadzone.clamp(0.0, 0.9);
         i.mouse_speed = i.mouse_speed.clamp(100.0, 6000.0);
+        i.pointer_size = i.pointer_size.clamp(50, 300);
         i.mouse_curve = i.mouse_curve.clamp(1.0, 4.0);
         i.scroll_speed = i.scroll_speed.clamp(1.0, 60.0);
         s.ui.logo_size = s.ui.logo_size.clamp(50, 150);
@@ -526,6 +528,9 @@ pub struct InputSettings {
     pub deadzone: f32,
     /// Pointer speed at full deflection, in pixels per second at 100% display scale.
     pub mouse_speed: f32,
+    /// Size of the mouse pointer while the controller moves it, in percent of what fits the
+    /// screen. Never smaller than Windows' own.
+    pub pointer_size: u16,
     /// Response curve exponent: 1 = linear, higher = finer control near the centre.
     pub mouse_curve: f32,
     /// Scroll speed at full deflection, in wheel notches per second.
@@ -567,6 +572,7 @@ impl Default for InputSettings {
             mouse_stick: Stick::Right,
             deadzone: 0.15,
             mouse_speed: 1400.0,
+            pointer_size: 100,
             mouse_curve: 2.0,
             scroll_speed: 12.0,
             osk_pointer: false,

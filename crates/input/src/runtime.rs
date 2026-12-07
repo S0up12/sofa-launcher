@@ -15,7 +15,9 @@ use crate::engine::Engine;
 use crate::foreground::cursor_display_scale;
 use crate::hidhide;
 use crate::inject::SendInputBackend;
+use crate::output::Output;
 use crate::pads::{PadEvent, Pads};
+use crate::pointer_size::PointerSize;
 use crate::state::PadSnapshot;
 use crate::virtual_pad::VirtualPad;
 use crate::{InputError, InputEvent, Mode};
@@ -175,6 +177,7 @@ fn run(
     let mut last_panic_log: Option<Instant> = None;
     let mut virtual_pad = VirtualPadSlot::default();
     let mut last_input = Instant::now();
+    let mut pointer_size = PointerSize::new();
 
     loop {
         let tick = catch_unwind(AssertUnwindSafe(|| {
@@ -213,7 +216,14 @@ fn run(
                 last_input = now;
             }
             virtual_pad.update(&mut pads, &merged, engine.mode() == Mode::Game);
-            dispatcher.apply(engine.step(&merged, dt));
+            let out = engine.step(&merged, dt);
+            pointer_size.update(
+                engine.effective_mode() == Mode::Desktop && !pads.is_empty(),
+                out.iter().any(|o| matches!(o, Output::MoveMouse { .. })),
+                engine.pointer_size(),
+                now,
+            );
+            dispatcher.apply(out);
             true
         }));
         match tick {

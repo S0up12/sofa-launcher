@@ -154,6 +154,11 @@ impl Engine {
         };
     }
 
+    /// The `pointer_size` setting (percent).
+    pub(crate) fn pointer_size(&self) -> u16 {
+        self.compiled.settings.pointer_size
+    }
+
     /// Release everything held (for shutdown). Buttons still held stay swallowed.
     pub fn release_all(&mut self) -> Vec<Output> {
         self.reset()
@@ -169,7 +174,7 @@ impl Engine {
     }
 
     /// The mode that actually applies (Desktop with the master switch off acts as Game).
-    fn effective_mode(&self) -> Mode {
+    pub(crate) fn effective_mode(&self) -> Mode {
         match self.mode {
             Mode::Desktop if !self.compiled.settings.enabled => Mode::Game,
             m => m,

@@ -34,6 +34,7 @@ pub mod keys;
 mod navrepeat;
 mod output;
 pub mod pads;
+mod pointer_size;
 mod runtime;
 pub mod state;
 mod stick;

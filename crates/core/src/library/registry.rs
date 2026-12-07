@@ -5,8 +5,8 @@ use std::path::Path;
 
 use windows::Win32::Foundation::ERROR_SUCCESS;
 use windows::Win32::System::Registry::{
-    HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, RRF_RT_REG_SZ, RegCloseKey,
-    RegEnumKeyExW, RegEnumValueW, RegGetValueW, RegOpenKeyExW,
+    HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
+    RegCloseKey, RegEnumKeyExW, RegEnumValueW, RegGetValueW, RegOpenKeyExW,
 };
 use windows::core::{HSTRING, PCWSTR, PWSTR};
 
@@ -99,6 +99,25 @@ const NAME_CAP: usize = 16_384;
 /// Read one string value. `None` if the key or value is missing or not a string.
 pub fn read_string(hive: Hive, subkey: &str, value: &str) -> Option<String> {
     Key::open(hive, subkey)?.string(value)
+}
+
+/// Read one number (REG_DWORD). `None` if the key or value is missing or not a number.
+pub fn read_u32(hive: Hive, subkey: &str, value: &str) -> Option<u32> {
+    let mut data = 0u32;
+    let mut bytes = size_of::<u32>() as u32;
+    // SAFETY: NUL-terminated names; `data` holds `bytes` bytes.
+    let status = unsafe {
+        RegGetValueW(
+            hive.hkey(),
+            &HSTRING::from(subkey),
+            &HSTRING::from(value),
+            RRF_RT_REG_DWORD,
+            None,
+            Some((&raw mut data).cast()),
+            Some(&mut bytes),
+        )
+    };
+    (status == ERROR_SUCCESS).then_some(data)
 }
 
 /// Names of the direct sub-keys of `subkey`. `None` if the key does not exist.
