@@ -1,0 +1,13 @@
+# sofa
+
+> sofa is a free, open-source (GPL-3.0) launcher that turns a Windows PC into a console for the couch: controller wake, PIN login on the lock screen with a controller, Samsung TV on/off and a full-screen launcher for Steam, Epic, GOG, EA, Ubisoft, Battle.net, Rockstar and Xbox games. No account, no cloud, no telemetry.
+
+## Pages
+- [Home](https://sofalauncher.com/): features, how it works, download, FAQ
+- [Privacy](https://sofalauncher.com/privacy/): what the site and the app store and send
+- [Security](https://sofalauncher.com/security/): privileged components and how to report a vulnerability
+- [Legal](https://sofalauncher.com/legal/): license, warranty, trademarks
+
+## Source
+- [GitHub repository](https://github.com/S0up12/sofa-launcher)
+- [Releases](https://github.com/S0up12/sofa-launcher/releases)

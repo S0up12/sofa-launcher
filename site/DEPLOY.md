@@ -33,6 +33,9 @@ Apex on Netlify's CDN, automatic HTTPS, www handled for you.
    Note: with external DNS the apex doesn't get CDN routing; Netlify suggests www as primary
    in that case.
 
+## security.txt
+`public/.well-known/security.txt` has an `Expires` date (RFC 9116): bump it before it passes (now 2027-12-01).
+
 ## 3. Check
 ```powershell
 Resolve-DnsName sofalauncher.com
