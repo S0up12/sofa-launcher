@@ -644,7 +644,11 @@
     if (nav === "accept") tryLaunch(tile);
     else if (nav === "west" && tile.installed && tile.uninstall) askUninstall(tile.id);
     else if (nav === "back") selected = undefined;
-    else if (nav === "menu") void setFavorite(tile.id, !tile.favorite);
+    else if (nav === "menu") {
+      // It leaves the Favourites view or row: the details close on its neighbour.
+      if (tile.favorite && (view === "favorites" || lines[spot.line]?.id === "favorites")) focusNeighbour();
+      void setFavorite(tile.id, !tile.favorite);
+    }
     else if (nav === "settings" && tile.about?.screenshots?.length) shots = { list: tile.about.screenshots, at: 0 };
   }
 
@@ -1716,6 +1720,8 @@
     onLibrary((list) => {
       games = list;
       if (!loaded || !tiles.some((t) => t.id === focusedId)) home();
+      // A game whose details are open left the view (unfavourited, hidden, gone).
+      if (selected && !tiles.some((t) => t.id === selected)) selected = undefined;
       loaded = true;
     }),
   );
