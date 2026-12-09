@@ -1,6 +1,7 @@
 //! The small square icons of the Desktop layout's game list. A Steam game gets the one the
 //! Steam client uses: `appinfo.vdf` names it, Steam's CDN serves it. Other games get
-//! SteamGridDB's, when that is the art source and there is a key.
+//! SteamGridDB's, when that is the art source and there is a key. Without either, a game
+//! started from its own executable gets that file's icon.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -22,7 +23,7 @@ const BATCH: usize = 20;
 /// ask, is left out and asked again at the next scan. Must be called inside a tokio runtime.
 pub fn fill(
     data_dir: PathBuf,
-    games: Vec<(String, String)>,
+    games: Vec<(String, String, Option<PathBuf>)>,
     source: ArtSource,
     events: EventSender,
 ) {
@@ -34,14 +35,26 @@ pub fn fill(
         };
         for batch in games.chunks(BATCH) {
             let mut found = Vec::new();
-            for (id, title) in batch {
-                let urls = match (steam.get(id), &key) {
-                    (Some(urls), _) => Ok(urls.clone()),
-                    (None, Some(key)) => steamgriddb::icon_urls(key, id, title),
-                    (None, None) => continue,
+            for (id, title, exe) in batch {
+                let file = match (steam.get(id), &key) {
+                    (Some(urls), _) => fetch(&data_dir, id, urls),
+                    (None, Some(key)) => steamgriddb::icon_urls(key, id, title)
+                        .and_then(|urls| fetch(&data_dir, id, &urls)),
+                    (None, None) => Ok(None),
                 };
-                match urls.and_then(|urls| fetch(&data_dir, id, &urls)) {
-                    Ok(file) => found.push((id.clone(), file)),
+                let from_exe = || {
+                    let exe = exe.as_deref()?;
+                    exe_icon(exe)
+                        .and_then(|icon| save(&data_dir, id, icon.into()))
+                        .inspect_err(|e| tracing::debug!(id, "exe icon: {e:#}"))
+                        .ok()
+                };
+                // Without any source to ask, nothing is stored: a key added later asks.
+                let asked = steam.contains_key(id) || key.is_some();
+                match file.map(|file| file.or_else(from_exe)) {
+                    Ok(Some(file)) => found.push((id.clone(), Some(file))),
+                    Ok(None) if asked => found.push((id.clone(), None)),
+                    Ok(None) => {}
                     Err(e) => tracing::warn!(id, "icon: {e:#}"),
                 }
             }
@@ -74,7 +87,9 @@ fn steam_urls() -> HashMap<String, Vec<String>> {
 fn fetch(data_dir: &Path, id: &str, urls: &[String]) -> Result<Option<PathBuf>> {
     let mut failed = None;
     for url in urls {
-        match steamgriddb::download(url).and_then(|bytes| save(data_dir, id, &bytes)) {
+        let image =
+            steamgriddb::download(url).and_then(|bytes| Ok(image::load_from_memory(&bytes)?));
+        match image.and_then(|image| save(data_dir, id, image)) {
             Ok(file) => return Ok(Some(file)),
             Err(e) => failed = Some(e),
         }
@@ -83,8 +98,7 @@ fn fetch(data_dir: &Path, id: &str, urls: &[String]) -> Result<Option<PathBuf>> 
 }
 
 /// Write an image (the largest of an `.ico`) as `<data>\art\<safe id>_icon.png`.
-fn save(data_dir: &Path, id: &str, bytes: &[u8]) -> Result<PathBuf> {
-    let mut icon = image::load_from_memory(bytes)?;
+fn save(data_dir: &Path, id: &str, mut icon: image::DynamicImage) -> Result<PathBuf> {
     if icon.width().max(icon.height()) > SIDE {
         icon = icon.resize(SIDE, SIDE, image::imageops::FilterType::Lanczos3);
     }
@@ -95,6 +109,112 @@ fn save(data_dir: &Path, id: &str, bytes: &[u8]) -> Result<PathBuf> {
     Ok(file)
 }
 
+/// The icon of an executable at [`SIDE`] px (Windows scales the nearest size it holds).
+fn exe_icon(exe: &Path) -> Result<image::RgbaImage> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, HICON, PrivateExtractIconsW};
+
+    let wide: Vec<u16> = exe.as_os_str().encode_wide().collect();
+    let mut name = [0u16; 260];
+    anyhow::ensure!(wide.len() < name.len(), "path too long");
+    name[..wide.len()].copy_from_slice(&wide);
+    let mut icon = [HICON::default()];
+    let side = SIDE as i32;
+    // SAFETY: `name` is NUL-terminated, `icon` has room for the one icon asked for.
+    let n = unsafe { PrivateExtractIconsW(&name, 0, side, side, Some(&mut icon), None, 0) };
+    anyhow::ensure!(n != 0 && n != u32::MAX && !icon[0].is_invalid(), "no icon");
+    let pixels = icon_pixels(icon[0]);
+    // SAFETY: the icon came from PrivateExtractIconsW and is not used after this.
+    let _ = unsafe { DestroyIcon(icon[0]) };
+    pixels
+}
+
+/// RGBA pixels of an icon; one without alpha takes it from its mask.
+fn icon_pixels(icon: windows::Win32::UI::WindowsAndMessaging::HICON) -> Result<image::RgbaImage> {
+    use windows::Win32::Graphics::Gdi::{
+        BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC,
+        DeleteObject, GetDIBits, GetObjectW, HBITMAP,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{GetIconInfo, ICONINFO};
+
+    /// Top-down 32-bit BGRA rows of a bitmap `w` x `h`.
+    fn bits(bitmap: HBITMAP, w: i32, h: i32) -> Result<Vec<u8>> {
+        let mut info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w,
+                biHeight: -h,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut out = vec![0u8; (w * h * 4) as usize];
+        // SAFETY: `out` holds h rows of w 32-bit pixels, as `info` asks for.
+        let lines = unsafe {
+            let dc = CreateCompatibleDC(None);
+            let lines = GetDIBits(
+                dc,
+                bitmap,
+                0,
+                h as u32,
+                Some(out.as_mut_ptr().cast()),
+                &mut info,
+                DIB_RGB_COLORS,
+            );
+            let _ = DeleteDC(dc);
+            lines
+        };
+        anyhow::ensure!(lines == h, "GetDIBits read {lines} of {h} lines");
+        Ok(out)
+    }
+
+    let mut info = ICONINFO::default();
+    // SAFETY: a valid icon; the two bitmaps it hands out are deleted below.
+    unsafe { GetIconInfo(icon, &mut info)? };
+    let read = || -> Result<image::RgbaImage> {
+        anyhow::ensure!(!info.hbmColor.is_invalid(), "black and white icon");
+        let mut bitmap = BITMAP::default();
+        // SAFETY: `bitmap` is a BITMAP of the size given.
+        let got = unsafe {
+            GetObjectW(
+                info.hbmColor.into(),
+                size_of::<BITMAP>() as i32,
+                Some((&raw mut bitmap).cast()),
+            )
+        };
+        anyhow::ensure!(got != 0, "GetObjectW failed");
+        let (w, h) = (bitmap.bmWidth, bitmap.bmHeight);
+        let mut px = bits(info.hbmColor, w, h)?;
+        if px.as_chunks::<4>().0.iter().all(|p| p[3] == 0) {
+            // An old icon: its mask is black where it shows.
+            let mask = bits(info.hbmMask, w, h)?;
+            for (p, m) in px
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .zip(mask.as_chunks::<4>().0)
+            {
+                p[3] = if m[0] == 0 { 255 } else { 0 };
+            }
+        }
+        for p in px.as_chunks_mut::<4>().0 {
+            p.swap(0, 2);
+        }
+        image::RgbaImage::from_raw(w as u32, h as u32, px)
+            .ok_or_else(|| anyhow::anyhow!("bad size"))
+    };
+    let pixels = read();
+    // SAFETY: GetIconInfo made these copies for the caller to delete.
+    unsafe {
+        let _ = DeleteObject(info.hbmColor.into());
+        let _ = DeleteObject(info.hbmMask.into());
+    }
+    pixels
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -103,11 +223,25 @@ mod tests {
     fn an_ico_is_saved_as_a_small_png() {
         let dir = tempfile::tempdir().unwrap();
         let ico = include_bytes!("../../shell/src-tauri/icons/icon.ico");
-        let file = save(dir.path(), "steam:620", ico).unwrap();
+        let file = save(
+            dir.path(),
+            "steam:620",
+            image::load_from_memory(ico).unwrap(),
+        )
+        .unwrap();
         assert!(file.ends_with(r"art\steam_3a620_icon.png"));
         assert_eq!(image::image_dimensions(&file).unwrap(), (SIDE, SIDE));
-        assert!(save(dir.path(), "steam:620", b"<html>").is_err());
         assert_eq!(fetch(dir.path(), "epic:x", &[]).unwrap(), None);
+    }
+
+    #[test]
+    fn an_exe_gives_its_icon() {
+        let icon = exe_icon(Path::new(r"C:\Windows\explorer.exe")).unwrap();
+        assert_eq!(icon.dimensions(), (SIDE, SIDE));
+        assert!(icon.pixels().any(|p| p[3] == 255), "some of it shows");
+        assert!(icon.pixels().any(|p| p[3] == 0), "the corners do not");
+        // A test binary carries no icon.
+        assert!(exe_icon(&std::env::current_exe().unwrap()).is_err());
     }
 
     /// Fetches this PC's Steam icons and one of SteamGridDB's into `%TEMP%\sofa-icons`:

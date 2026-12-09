@@ -381,14 +381,23 @@ impl LibraryStore {
             .collect()
     }
 
-    /// (id, title) of the visible games whose list icon was never looked up;
-    /// `uninstalled`: games not installed are shown at all.
-    pub fn icon_lookups(&self, uninstalled: bool) -> Vec<(String, String)> {
+    /// (id, title, the game's own executable) of the visible games whose list icon was
+    /// never looked up; `uninstalled`: games not installed are shown at all.
+    pub fn icon_lookups(&self, uninstalled: bool) -> Vec<(String, String, Option<PathBuf>)> {
         self.library
             .games
             .iter()
             .filter(|g| !g.hidden && !g.art.icon_searched && (g.installed || uninstalled))
-            .map(|g| (g.id.clone(), g.title.clone()))
+            .map(|g| {
+                // Battle.net games start through the client: its exe is not theirs.
+                let exe = match &g.launch {
+                    Launch::Exe { path, .. } if g.installed && g.source != Source::Battlenet => {
+                        Some(path.clone())
+                    }
+                    _ => None,
+                };
+                (g.id.clone(), g.title.clone(), exe)
+            })
             .collect()
     }
 
