@@ -1,0 +1,5 @@
+Contact: https://github.com/S0up12/sofa-launcher/security/advisories/new
+Expires: 2027-12-01T00:00:00.000Z
+Preferred-Languages: en, nl
+Canonical: https://sofalauncher.com/.well-known/security.txt
+Policy: https://github.com/S0up12/sofa-launcher/blob/main/SECURITY.md
