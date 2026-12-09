@@ -1,0 +1,23 @@
+/* Static legal pages (privacy/, security/, legal/): same look as the home page, no JavaScript. */
+@import "@fontsource-variable/manrope";
+@import "./app.css";
+body { background: radial-gradient(ellipse 60% 40% at 50% 0%, var(--spotlight), var(--stage) 70%) no-repeat, var(--stage); }
+.top { display: flex; align-items: center; gap: 1rem; min-height: 64px; }
+.brand { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 44px; color: var(--focus); text-decoration: none; font-size: 1.5rem; font-weight: 300; letter-spacing: 0.06em; margin-right: auto; }
+.brand svg { width: 1.4rem; height: 1.4rem; }
+.top a:not(.brand) { display: inline-flex; align-items: center; min-height: 44px; padding-inline: 0.5rem; color: var(--ink-muted); }
+article { max-width: 70ch; margin: 0 auto; padding-block: clamp(2rem, 6vw, 4rem) clamp(3rem, 8vw, 6rem); }
+h1 { margin: 0 0 0.5rem; font-size: clamp(2rem, 5vw, 3rem); font-weight: 300; color: var(--focus); }
+h2 { margin: 2.5rem 0 0.5rem; font-size: 1.35rem; font-weight: 500; color: var(--focus); }
+.meta { margin: 0 0 2rem; color: var(--ink-muted); font-size: 0.9rem; }
+p, li { color: var(--ink); }
+ul { padding-left: 1.25rem; }
+li { margin: 0.35rem 0; }
+code { font-size: 0.9em; padding: 0.1em 0.35em; border-radius: 4px; background: var(--panel); border: 1px solid var(--line); }
+table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+th, td { text-align: left; vertical-align: top; padding: 0.6rem 0.75rem 0.6rem 0; border-bottom: 1px solid var(--line); }
+th { color: var(--ink-muted); font-weight: 500; }
+footer { border-top: 1px solid var(--line); padding-block: 2rem; color: var(--ink-muted); font-size: 0.9rem; }
+footer ul { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; list-style: none; margin: 0 0 1rem; padding: 0; }
+footer a { display: inline-flex; align-items: center; min-height: 44px; }
+footer p { margin: 0.25rem 0; }
