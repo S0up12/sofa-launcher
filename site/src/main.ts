@@ -1,6 +1,8 @@
 import "@fontsource-variable/manrope";
 import "./app.css";
-import { mount } from "svelte";
+import { hydrate, mount } from "svelte";
 import App from "./App.svelte";
 
-mount(App, { target: document.getElementById("app")! });
+const target = document.getElementById("app")!;
+// The built page is prerendered (scripts/prerender.mjs): hydrate it. In `vite dev` it is empty: mount.
+(target.firstChild ? hydrate : mount)(App, { target });
