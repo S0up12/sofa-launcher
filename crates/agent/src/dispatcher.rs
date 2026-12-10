@@ -32,11 +32,13 @@ use crate::tv::{self, TvControl};
 use crate::win::WindowHandle;
 use crate::{
     about, autostart, cleanup, client, config, diagnostics, foreground, icons, launch, library,
-    overlay, padinfo, power_actions, steamgriddb, update,
+    overlay, overlays, padinfo, power_actions, steamgriddb, update,
 };
 
 /// How often the input mode is re-evaluated from the foreground window.
 pub const MODE_TICK: Duration = Duration::from_millis(400);
+/// How often a launcher overlay switch checks whether its launcher has closed.
+const OVERLAYS_RETRY: Duration = Duration::from_secs(10);
 
 /// Longest the launcher waits, in front, for a launched game's window before getting out
 /// of the way.
@@ -720,6 +722,8 @@ pub struct Dispatcher {
     virtual_pad: bool,
     /// Steam's overlay over the game in front: the controller mouse works in it.
     steam_overlay: overlay::SteamOverlay,
+    /// When to apply a launcher overlay switch that waits for its launcher to close.
+    overlays_retry: Option<Instant>,
     /// A store scan is running (one at a time); mirrored to the shell as
     /// `ToShell::Scanning`.
     scanning: bool,
@@ -827,6 +831,7 @@ impl Dispatcher {
             virtual_pad_dirs: library.virtual_pad_dirs(),
             virtual_pad: false,
             steam_overlay: overlay::SteamOverlay::default(),
+            overlays_retry: None,
             library,
             scanning: false,
             pad_lookup: false,
@@ -886,6 +891,7 @@ impl Dispatcher {
             let _ = self.perform(action);
         }
         self.keep_tv_warm();
+        self.apply_overlays(&cleanup::not_running());
         // Booted or signed in just now: no resume event will switch the TV on.
         if self.snapshot().tv_on_on_wake && crate::tv::just_signed_in() {
             tracing::info!("just signed in: switching the TV on");
@@ -914,6 +920,7 @@ impl Dispatcher {
                     self.check_session();
                     self.check_client();
                     self.check_leftover_clients();
+                    self.check_overlays();
                     self.refresh_input_mode();
                 }
             }
@@ -1413,8 +1420,27 @@ impl Dispatcher {
                 self.settings.startup.run_at_logon = !logon;
             }
         }
+        if old.shell.overlays_off != self.settings.shell.overlays_off {
+            self.apply_overlays(&cleanup::not_running());
+        }
         config::save(&self.settings, self.settings_path.as_deref());
         self.window.set_menu_state(self.menu_state());
+    }
+
+    /// Other launchers' overlays as their switches say, as far as `closed` (the store
+    /// clients not running) allows.
+    fn apply_overlays(&mut self, closed: &[Source]) {
+        if let Some(dir) = self.library.data_dir() {
+            let waiting = overlays::apply(&self.settings.shell.overlays_off, closed, dir);
+            self.overlays_retry = waiting.then(|| Instant::now() + OVERLAYS_RETRY);
+        }
+    }
+
+    /// A launcher overlay switch waits for its launcher to close: try again now and then.
+    fn check_overlays(&mut self) {
+        if self.overlays_retry.is_some_and(|at| Instant::now() >= at) {
+            self.apply_overlays(&cleanup::not_running());
+        }
     }
 
     fn send_library(&self) {
@@ -1461,7 +1487,11 @@ impl Dispatcher {
         }
         // Checked before the launch, while the store clients are not up yet. One still there
         // from the previous game stays ours to close (this game may need it too).
-        for source in cleanup::not_running() {
+        let closed = cleanup::not_running();
+        // A store client that saves its settings on exit is closed now: its overlay switch
+        // can be applied before the game starts it.
+        self.apply_overlays(&closed);
+        for source in closed {
             if !self.close_after_game.contains(&source) {
                 self.close_after_game.push(source);
             }

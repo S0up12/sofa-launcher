@@ -60,6 +60,9 @@ const SHELL_WRITABLE: &[&str] = &[
     "/shell/console_selector",
     "/shell/keep_while_playing",
     "/shell/return_after_game",
+    "/shell/overlays_off/steam",
+    "/shell/overlays_off/ubisoft",
+    "/shell/overlays_off/game_bar",
     "/tv/off_on_sleep",
     "/tv/on_on_wake",
 ];
@@ -610,6 +613,18 @@ pub struct ShellSettings {
     pub keep_while_playing: bool,
     /// The launcher comes back when a game ends; off, the desktop stays.
     pub return_after_game: bool,
+    /// Other launchers' in-game overlays sofa turns off (and back on when switched off).
+    pub overlays_off: OverlaysOff,
+}
+
+/// One switch per launcher whose overlay sofa can turn off; all off by default.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OverlaysOff {
+    pub steam: bool,
+    pub ubisoft: bool,
+    /// The Xbox Game Bar opening on the Guide button.
+    pub game_bar: bool,
 }
 
 impl Default for ShellSettings {
@@ -620,6 +635,7 @@ impl Default for ShellSettings {
             exe: None,
             keep_while_playing: false,
             return_after_game: true,
+            overlays_off: OverlaysOff::default(),
         }
     }
 }

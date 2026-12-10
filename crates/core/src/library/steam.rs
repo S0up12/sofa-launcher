@@ -157,9 +157,14 @@ pub fn overlay_shortcut(root: &Path) -> Option<String> {
 
 /// `UserLocalConfigStore > system > InGameOverlayShortcutKey` from a `localconfig.vdf`.
 pub fn parse_overlay_shortcut(text: &str) -> Option<String> {
+    parse_system_key(text, "InGameOverlayShortcutKey")
+}
+
+/// `UserLocalConfigStore > system > <key>` from a `localconfig.vdf`.
+pub fn parse_system_key(text: &str, key: &str) -> Option<String> {
     let vdf = keyvalues_parser::parse(text).ok()?;
     let system = get_obj(vdf.value.get_obj()?, "system")?;
-    get_str(system, "InGameOverlayShortcutKey").map(str::to_owned)
+    get_str(system, key).map(str::to_owned)
 }
 
 /// `UserLocalConfigStore > Software > Valve > Steam > apps > <appid> > Playtime / LastPlayed`

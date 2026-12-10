@@ -26,6 +26,7 @@ mod launch;
 mod library;
 mod logging;
 mod overlay;
+mod overlays;
 mod padinfo;
 mod pipe;
 mod power_actions;

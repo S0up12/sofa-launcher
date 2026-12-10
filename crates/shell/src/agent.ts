@@ -106,7 +106,13 @@ export type Settings = {
     osk_pointer: boolean;
   };
   startup: { run_at_logon: boolean; open_shell_at_logon: boolean };
-  shell: { console_selector: boolean; keep_while_playing: boolean; return_after_game: boolean };
+  shell: {
+    console_selector: boolean;
+    keep_while_playing: boolean;
+    return_after_game: boolean;
+    /** Other launchers' overlays sofa turns off. */
+    overlays_off: { steam: boolean; ubisoft: boolean; game_bar: boolean };
+  };
   /** `null`: no TV set up. */
   tv: { ip: string; mac: string; off_on_sleep: boolean; on_on_wake: boolean } | null;
 };
@@ -166,7 +172,12 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   input: { enabled: true, mouse_stick: "right", deadzone: 0.15, mouse_speed: 1400, pointer_size: 100, mouse_curve: 2, scroll_speed: 12, osk_pointer: false },
   startup: { run_at_logon: true, open_shell_at_logon: true },
-  shell: { console_selector: true, keep_while_playing: false, return_after_game: true },
+  shell: {
+    console_selector: true,
+    keep_while_playing: false,
+    return_after_game: true,
+    overlays_off: { steam: false, ubisoft: false, game_bar: false },
+  },
   tv: null,
 };
 

@@ -127,6 +127,11 @@
     { value: true, label: "On" },
     { value: false, label: "Off" },
   ];
+  /** Another launcher's overlay: left alone, or turned off by sofa. */
+  const OVERLAY: Choice[] = [
+    { value: false, label: "Leave" },
+    { value: true, label: "Off" },
+  ];
 
   /** Cases rows for every layout, or one layout's own look. */
   let scope = $state<"all" | Layout>("all");
@@ -290,6 +295,24 @@
             { value: true, label: "Back to sofa" },
             { value: false, label: "Stay on the desktop" },
           ],
+        },
+        {
+          label: "Steam overlay",
+          path: "/shell/overlays_off/steam",
+          choices: OVERLAY,
+          note: "Off, sofa turns Steam's in-game overlay off in Steam's own settings, the next time Steam is closed; back to Leave, it turns it on again",
+        },
+        {
+          label: "Ubisoft Connect overlay",
+          path: "/shell/overlays_off/ubisoft",
+          choices: OVERLAY,
+          note: "As Steam's: changed in Ubisoft Connect's settings while it is closed",
+        },
+        {
+          label: "Xbox Game Bar",
+          path: "/shell/overlays_off/game_bar",
+          choices: OVERLAY,
+          note: "Off, the Guide button no longer opens the Game Bar as well (Windows' \"Allow your controller to open Game Bar\")",
         },
         { label: "Game library", action: scanning ? "Scanning…" : "Rescan stores", run: () => void rescan() },
         {
