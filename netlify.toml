@@ -25,7 +25,10 @@
     Permissions-Policy = "camera=(), microphone=(), geolocation=(), interest-cohort=()"
     X-Frame-Options = "DENY"
     Cross-Origin-Opener-Policy = "same-origin"
-    Content-Security-Policy = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'none'; object-src 'none'; upgrade-insecure-requests"
+    # The free plan requires Netlify's "Powered by" badge (/.netlify/scripts/hud, injected by Netlify).
+    # It renders in a srcdoc iframe that inherits this CSP: its one inline script is allowed by hash
+    # and its "build a site" form by form-action. If Netlify changes the badge, the console names the new hash.
+    Content-Security-Policy = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'sha256-BkKP2XO6WOEc3kXOiLr2ZoY83hamalKjPY9xBcbXVuw='; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action https://app.netlify.com; object-src 'none'; upgrade-insecure-requests"
     Strict-Transport-Security = "max-age=31536000; includeSubDomains"
 
 # security.txt is served as text; keep it fresh so an Expires bump shows up at once.
