@@ -544,6 +544,8 @@ pub struct Focus {
     /// Some other full-screen window is in front (fallback heuristic for games outside
     /// the library; browsers and system UI excluded).
     pub fullscreen_app: bool,
+    /// Steam's overlay is open over that game: it is used with the controller mouse.
+    pub steam_overlay: bool,
 }
 
 /// Input engine mode for the current focus.
@@ -552,7 +554,7 @@ pub fn desired_input_mode(f: Focus, console_selector: bool) -> Mode {
         Mode::Navigate
     } else if f.shell_focused {
         Mode::Desktop
-    } else if f.library_game || f.fullscreen_app {
+    } else if (f.library_game || f.fullscreen_app) && !f.steam_overlay {
         Mode::Game
     } else {
         Mode::Desktop
@@ -716,6 +718,8 @@ pub struct Dispatcher {
     virtual_pad_dirs: GameDirs,
     /// The virtual Xbox pad was asked for (a game from `virtual_pad_dirs` is running).
     virtual_pad: bool,
+    /// Steam's overlay over the game in front: the controller mouse works in it.
+    steam_overlay: overlay::SteamOverlay,
     /// A store scan is running (one at a time); mirrored to the shell as
     /// `ToShell::Scanning`.
     scanning: bool,
@@ -822,6 +826,7 @@ impl Dispatcher {
             game_dirs: library.game_dirs(),
             virtual_pad_dirs: library.virtual_pad_dirs(),
             virtual_pad: false,
+            steam_overlay: overlay::SteamOverlay::default(),
             library,
             scanning: false,
             pad_lookup: false,
@@ -1223,13 +1228,15 @@ impl Dispatcher {
             self.virtual_pad = virtual_pad;
             input.set_virtual_pad(virtual_pad);
         }
+        let fullscreen_app =
+            !shell_focused && !library_game && sofa_input::foreground_is_fullscreen();
         let focus = Focus {
             osk_visible: self.osk_visible,
             shell_focused,
             library_game,
-            fullscreen_app: !shell_focused
-                && !library_game
-                && sofa_input::foreground_is_fullscreen(),
+            fullscreen_app,
+            // Only read with a game in front.
+            steam_overlay: (library_game || fullscreen_app) && self.steam_overlay.is_open(),
         };
         let mode = if self.locked {
             Mode::Paused
@@ -2969,8 +2976,15 @@ mod tests {
             shell_focused: false,
             library_game: true,
             fullscreen_app: false,
+            steam_overlay: false,
         };
         assert_eq!(desired_input_mode(f, true), Mode::Game);
+        // Steam's overlay over it takes the controller mouse.
+        let overlay = Focus {
+            steam_overlay: true,
+            ..f
+        };
+        assert_eq!(desired_input_mode(overlay, true), Mode::Desktop);
         // The keyboard and the shell still win.
         let osk = Focus {
             osk_visible: true,
@@ -2991,6 +3005,7 @@ mod tests {
             shell_focused: shell,
             library_game: false,
             fullscreen_app: full,
+            steam_overlay: false,
         };
         assert_eq!(
             desired_input_mode(f(false, false, false), true),

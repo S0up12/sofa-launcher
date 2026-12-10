@@ -89,9 +89,42 @@ fn steam_overlay_open(log: &Path) -> bool {
     read().is_ok_and(|tail| last_says_open(&String::from_utf8_lossy(&tail)))
 }
 
-/// Whether the last show/hide line of Steam's overlay log is a show.
+/// Whether the last show/hide line of Steam's overlay log is a show, and the game did not
+/// end after it (a game that ends with the overlay open writes no hide line).
 fn last_says_open(log: &str) -> bool {
-    log.rfind("Showing overlay") > log.rfind("Hiding overlay")
+    let shown = log.rfind("Showing overlay");
+    shown > log.rfind("Hiding overlay") && shown > log.rfind("GameOverlayRenderer.dll detaching")
+}
+
+/// Whether Steam's overlay is open over a game, for the input mode: the controller mouse
+/// works in it. Steam writes a new log per game; it is read again only when it changed.
+#[derive(Default)]
+pub struct SteamOverlay {
+    /// `None` until first asked; then the log's path, if Steam is installed.
+    log: Option<Option<std::path::PathBuf>>,
+    /// The log's size and time when last read.
+    seen: Option<(u64, std::time::SystemTime)>,
+    open: bool,
+}
+
+impl SteamOverlay {
+    pub fn is_open(&mut self) -> bool {
+        let log = self.log.get_or_insert_with(|| {
+            sofa_core::library::steam::find_root()
+                .map(|root| root.join("logs").join("gameoverlay_renderer.txt"))
+        });
+        let Some(log) = log else {
+            return false;
+        };
+        let now = std::fs::metadata(&*log)
+            .ok()
+            .and_then(|m| Some((m.len(), m.modified().ok()?)));
+        if now != self.seen {
+            self.seen = now;
+            self.open = now.is_some() && steam_overlay_open(log);
+        }
+        self.open
+    }
 }
 
 // The power-mode slider's overlay schemes. Not in the SDK headers; the calls Settings uses
@@ -196,6 +229,11 @@ mod tests {
             "{shown}{hidden}{shown}other
 "
         )));
+        let ended = "19:58:00 - GameOverlayRenderer.dll detaching\n";
+        assert!(
+            !last_says_open(&format!("{shown}{ended}")),
+            "game ended with it open"
+        );
     }
 
     #[test]
