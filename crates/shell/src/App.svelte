@@ -18,6 +18,8 @@
     onArt,
     onLibrary,
     setDemo,
+    setWindowed,
+    onWindowed,
     onOverlay,
     onNav,
     onPad,
@@ -78,6 +80,9 @@
   import StoreIcon from "@lucide/svelte/icons/store";
   import StarIcon from "@lucide/svelte/icons/star";
   import XIcon from "@lucide/svelte/icons/x";
+  import MinusIcon from "@lucide/svelte/icons/minus";
+  import SquareIcon from "@lucide/svelte/icons/square";
+  import CopyIcon from "@lucide/svelte/icons/copy";
   import ZoomInIcon from "@lucide/svelte/icons/zoom-in";
   import ZoomOutIcon from "@lucide/svelte/icons/zoom-out";
   import Carousel from "./Carousel.svelte";
@@ -291,6 +296,11 @@
   /** Sort order / view (LB) and carousel arrangement (L3); they start as set in Settings. */
   let view = $state<View>(DEFAULT_SETTINGS.ui.default_view);
   let layout = $state<Layout>(DEFAULT_SETTINGS.ui.default_layout);
+  /** The launcher is in a window (Desktop layout, Window chosen, no game running). */
+  let windowed = $state(false);
+  let maximized = $state(false);
+  /** The window button the mouse is on (-1: none), for the droplet behind it. */
+  let winAt = $state(-1);
   /** The Display settings with the current layout's own look over them. */
   const ui = $derived.by(() => {
     const own = Object.entries(settings.ui.layouts?.[layout] ?? {}).filter(([, v]) => v !== null);
@@ -1046,9 +1056,11 @@
           else stores = { at: 0 };
         }),
       { ...tool("north", "Settings", SettingsIcon, () => libraryAction("settings")), notice: !!update?.available },
-      tool("east", query ? "Clear search" : keys ? "Close · Ctrl+Alt+Home opens sofa again" : "Close", XIcon, () =>
-        libraryAction("back"),
-      ),
+      // In a window its own close button is the one.
+      (!!query || !windowed) &&
+        tool("east", query ? "Clear search" : keys ? "Close · Ctrl+Alt+Home opens sofa again" : "Close", XIcon, () =>
+          libraryAction("back"),
+        ),
     ),
   );
 
@@ -1726,6 +1738,17 @@
     }),
   );
 
+  $effect(() => onWindowed((on) => (windowed = on)));
+  $effect(() => void setWindowed(desk && settings.ui.desktop_window));
+  $effect(() => {
+    if (!windowed || !isTauri()) return;
+    const win = getCurrentWindow();
+    const check = () => void win.isMaximized().then((m) => (maximized = m));
+    check();
+    const stop = win.onResized(check);
+    return () => void stop.then((f) => f());
+  });
+
   $effect(() => setDemo(settings.ui.showcase_mode ? "showcase" : settings.ui.developer_mode ? "demo" : false));
 
   $effect(() =>
@@ -1887,6 +1910,33 @@
   </p>
 {/snippet}
 
+
+<!-- In a window: a thin title bar over the top edge, dragged anywhere, double-click maximises. -->
+{#if windowed && !overlay}
+  <div
+    class="titlebar"
+    class:closing={winAt === 2}
+    role="presentation"
+    onmouseleave={() => (winAt = -1)}
+    onmousedown={(e) => {
+      if (e.button !== 0 || e.target !== e.currentTarget) return;
+      const win = getCurrentWindow();
+      void (e.detail === 2 ? win.toggleMaximize() : win.startDragging());
+    }}
+  >
+    <Drop at={winAt} motion={motion.fades} />
+    <button class:on={winAt === 0} aria-label="Minimise" onmouseenter={() => (winAt = 0)} onclick={() => void getCurrentWindow().minimize()}><MinusIcon /></button>
+    <button
+      class:on={winAt === 1}
+      aria-label={maximized ? "Restore" : "Maximise"}
+      onmouseenter={() => (winAt = 1)}
+      onclick={() => void getCurrentWindow().toggleMaximize()}
+    >
+      {#if maximized}<CopyIcon />{:else}<SquareIcon />{/if}
+    </button>
+    <button class:on={winAt === 2} aria-label="Close" onmouseenter={() => (winAt = 2)} onclick={() => void hideWindow()}><XIcon /></button>
+  </div>
+{/if}
 
 <main
   class:still={!motion.fades}
@@ -2749,6 +2799,57 @@
   .clock {
     font-size: 3.5vh;
     font-variant-numeric: tabular-nums;
+  }
+
+  /* The window's title bar: the strip above the header, its buttons round like the header's. */
+  .titlebar {
+    position: fixed;
+    inset: 0 0 auto;
+    z-index: 20;
+    isolation: isolate;
+    height: 4vh;
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 0.6vh;
+    padding: 0 1vh;
+  }
+
+  .titlebar button {
+    display: grid;
+    place-items: center;
+    width: 3.4vh;
+    height: 3.4vh;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    color: var(--ink);
+    opacity: 0.6;
+    cursor: pointer;
+    transition:
+      background 120ms,
+      color 120ms,
+      opacity 120ms;
+  }
+
+  .titlebar button :global(svg) {
+    width: 1.8vh;
+    height: 1.8vh;
+  }
+
+  /* The droplet (Drop.svelte) is the light behind the button the mouse is on. */
+  .titlebar button.on {
+    opacity: 1;
+    color: var(--stage);
+  }
+
+  .titlebar.closing {
+    --focus: rgb(196 43 28);
+  }
+
+  .titlebar.closing button.on {
+    color: white;
   }
 
   .empty {

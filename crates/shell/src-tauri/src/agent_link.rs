@@ -319,6 +319,14 @@ async fn serve(
     if write(&mut writer, &hello).await.is_err() {
         return false;
     }
+    // An agent started again must know the launcher is in a window.
+    if crate::window::is_windowed()
+        && write(&mut writer, &ToAgent::Windowed { on: true })
+            .await
+            .is_err()
+    {
+        return false;
+    }
     loop {
         tokio::select! {
             // `read` is cancel-safe: nothing is lost when the other branch wins.
@@ -430,6 +438,8 @@ fn handle(app: &AppHandle, msg: ToShell) {
             if let Err(e) = app.emit(OVERLAY_EVENT, payload) {
                 eprintln!("sofa-shell: emit overlay: {e}");
             }
+            // A game: full screen for the Guide menu; none: back in a window if wanted.
+            crate::window::apply(app);
         }
         ToShell::Diagnostics { file } => {
             if let Err(e) = app.emit(DIAGNOSTICS_EVENT, file) {
@@ -525,6 +535,7 @@ pub fn show(app: &AppHandle) {
         return;
     };
     SHOWN.store(true, Ordering::SeqCst);
+    crate::window::apply(app);
     focus::remember_foreground(hwnd);
     memory_target(&window, false);
     let _ = window.show();
@@ -588,6 +599,7 @@ pub fn memory_target(window: &tauri::WebviewWindow, low: bool) {
 
 /// Show the launcher behind the foreground window without taking focus (see [`focus`]).
 fn backdrop(app: &AppHandle) {
+    crate::window::apply(app);
     let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
         return;
     };

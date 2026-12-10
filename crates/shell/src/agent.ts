@@ -92,6 +92,8 @@ export type Settings = {
     layouts: Record<Layout, LayoutLook>;
     /** Saved Display settings (`/ui` values by key). */
     presets: { name: string; ui: Record<string, unknown> }[];
+    /** The Desktop layout in a window of its own. */
+    desktop_window: boolean;
   };
   input: {
     enabled: boolean;
@@ -169,6 +171,7 @@ export const DEFAULT_SETTINGS: Settings = {
     showcase_mode: false,
     layouts: { coverflow: { ...NO_LOOK }, shelf: { ...NO_LOOK }, wall: { ...NO_LOOK }, rows: { ...NO_LOOK }, desktop: { ...NO_LOOK } },
     presets: [],
+    desktop_window: false,
   },
   input: { enabled: true, mouse_stick: "right", deadzone: 0.15, mouse_speed: 1400, pointer_size: 100, mouse_curve: 2, scroll_speed: 12, osk_pointer: false },
   startup: { run_at_logon: true, open_shell_at_logon: true },
@@ -597,6 +600,22 @@ export async function hideWindow(): Promise<void> {
     return;
   }
   await call("hide_window");
+}
+
+/** Want the launcher in a window (or full screen); the shell keeps full screen during a game. */
+export async function setWindowed(on: boolean): Promise<void> {
+  if (isTauri()) await call("set_windowed", { on });
+}
+
+/** Whether the launcher is in a window, now and on every change. Returns an unsubscribe. */
+export function onWindowed(handler: (windowed: boolean) => void): () => void {
+  if (!isTauri()) return () => {};
+  const sub = subscribe<boolean>("windowed", handler);
+  sub.ready
+    .then(() => invoke<boolean>("windowed"))
+    .then(handler)
+    .catch((e: unknown) => console.error("windowed failed", e));
+  return sub.stop;
 }
 
 /** Ask the running game to close, with the launcher kept behind it. */

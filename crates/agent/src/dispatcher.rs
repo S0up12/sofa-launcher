@@ -376,7 +376,7 @@ fn decide_shell(msg: &ToAgent) -> Vec<Action> {
             game_id: game_id.clone(),
         }],
         ToAgent::OpenLauncher { launcher } => vec![Action::OpenLauncher(*launcher)],
-        ToAgent::Hidden | ToAgent::Ready => vec![],
+        ToAgent::Hidden | ToAgent::Ready | ToAgent::Windowed { .. } => vec![],
         ToAgent::Resume => vec![Action::Resume],
         ToAgent::CloseGame => vec![Action::CloseGame],
         ToAgent::Power { action } => vec![Action::Power(*action)],
@@ -797,6 +797,8 @@ pub struct Dispatcher {
     /// The launcher was last asked to show (and has not reported or been told to hide since).
     /// Guards against a hidden launcher window that Windows still reports as foreground.
     shell_shown: bool,
+    /// The launcher is in a window: other windows can be in front beside it.
+    shell_windowed: bool,
     osk_visible: bool,
     /// Session locked (WTS lock/unlock): the agent leaves the controller alone.
     locked: bool,
@@ -871,6 +873,7 @@ impl Dispatcher {
                 },
             connected_shell_pid: None,
             shell_shown: false,
+            shell_windowed: false,
             osk_visible: false,
             locked: false,
             pad_style: PadStyle::Xbox,
@@ -977,6 +980,7 @@ impl Dispatcher {
             AgentEvent::Shell(ShellEvent::Connected) => self.shell_connected = true,
             AgentEvent::Shell(ShellEvent::Disconnected) => {
                 self.shell_connected = false;
+                self.shell_windowed = false;
                 self.connected_shell_pid = None;
                 self.shell_shown = false;
             }
@@ -994,6 +998,10 @@ impl Dispatcher {
                     } else {
                         foreground::unpark_cursor();
                     }
+                }
+                ToAgent::Windowed { on } => {
+                    tracing::info!(on, "launcher windowed");
+                    self.shell_windowed = *on;
                 }
                 ToAgent::Ready => {
                     tracing::info!("launcher drawn");
@@ -1211,6 +1219,7 @@ impl Dispatcher {
         let client_up = self.client.as_ref().is_some_and(|c| c.is_up());
         let shell_focused = self.shell_focused()
             || (self.shell_shown
+                && !self.shell_windowed
                 && self.shell_connected
                 && !client_up
                 && self.window_over_shell().is_none());
@@ -1661,6 +1670,8 @@ impl Dispatcher {
         if !self.shell_shown || since.elapsed() >= SHOW_GUARD || left == 0 {
             self.show_guard = None;
         } else if self.shell_connected
+            // In a window, clicking another one is the user's choice.
+            && !self.shell_windowed
             // Give the shell's own focus grab a moment first.
             && since.elapsed() >= Duration::from_millis(250)
             && !self.shell_focused()

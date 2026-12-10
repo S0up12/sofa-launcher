@@ -144,6 +144,7 @@ impl Settings {
             art_source: self.ui.art_source,
             show_uninstalled: self.ui.show_uninstalled,
             presets: self.ui.presets.clone(),
+            window_rect: self.ui.window_rect,
             ..UiSettings::default()
         };
         for path in SHELL_WRITABLE.iter().filter(|p| p.starts_with("/input/")) {
@@ -327,6 +328,10 @@ pub struct UiSettings {
     pub layouts: LayoutLooks,
     /// Saved Display settings, applied from the menu.
     pub presets: Vec<DisplayPreset>,
+    /// The Desktop layout in a window of its own instead of full screen.
+    pub desktop_window: bool,
+    /// Where that window was last; `None` until it was moved or sized.
+    pub window_rect: Option<WindowRect>,
 }
 
 /// The look settings a layout can have its own value for; `None` follows the general one.
@@ -396,8 +401,20 @@ impl Default for UiSettings {
             showcase_mode: false,
             layouts: LayoutLooks::default(),
             presets: Vec::new(),
+            desktop_window: false,
+            window_rect: None,
         }
     }
+}
+
+/// Where the launcher's window was (physical pixels on the virtual screen).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WindowRect {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    pub maximized: bool,
 }
 
 /// The launcher's keyboard keys: the four moves and one key per pad button (named as the
@@ -688,6 +705,24 @@ fn yes() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn window_setting_and_place_are_set_from_a_file_without_them() {
+        let old: Settings = serde_json::from_str(r#"{"ui": {"clock": "h24"}}"#).unwrap();
+        let s = old
+            .with_change("/ui/desktop_window", serde_json::json!(true))
+            .unwrap()
+            .with_change(
+                "/ui/window_rect",
+                serde_json::json!({"x": -1200, "y": 40, "width": 1440, "height": 900, "maximized": false}),
+            )
+            .unwrap();
+        assert!(s.ui.desktop_window);
+        assert_eq!(
+            s.ui.window_rect.map(|r| (r.x, r.width)),
+            Some((-1200, 1440))
+        );
+    }
 
     #[test]
     fn layout_looks_and_presets_are_set_by_path() {

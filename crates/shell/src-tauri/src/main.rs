@@ -7,6 +7,7 @@
 mod agent_link;
 mod caption;
 mod focus;
+mod window;
 
 use sofa_core::ipc::ToAgent;
 use tauri::{Manager, WebviewWindow, WindowEvent};
@@ -97,6 +98,18 @@ fn to_agent(msg: ToAgent, link: tauri::State<'_, AgentLink>) {
     link.send(msg);
 }
 
+/// The front-end wants the launcher in a window (Desktop layout, Window chosen) or not.
+#[tauri::command]
+fn set_windowed(on: bool, app: tauri::AppHandle) {
+    window::set_wanted(&app, on);
+}
+
+/// The launcher is in a window now (else full screen).
+#[tauri::command]
+fn windowed() -> bool {
+    window::is_windowed()
+}
+
 /// The front-end drew the Guide menu; a waiting show may go ahead.
 #[tauri::command]
 fn overlay_painted(app: tauri::AppHandle) {
@@ -184,6 +197,11 @@ fn main() -> anyhow::Result<()> {
             if window.label() != MAIN_WINDOW {
                 return;
             }
+            if matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_))
+                && let Some(window) = window.app_handle().get_webview_window(MAIN_WINDOW)
+            {
+                window::moved(&window);
+            }
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let link = window.state::<AgentLink>();
                 // With the agent around, closing only hides: the agent brings it back on
@@ -214,6 +232,8 @@ fn main() -> anyhow::Result<()> {
             hide_window,
             close_game,
             overlay_painted,
+            set_windowed,
+            windowed,
             to_agent
         ])
         .run(tauri::generate_context!())?;

@@ -269,6 +269,11 @@ pub enum ToAgent {
     Ready,
     /// The shell hid its window (close button, Back).
     Hidden,
+    /// The launcher is in a window (`true`) or full screen: in a window, being shown is not
+    /// being in front.
+    Windowed {
+        on: bool,
+    },
     /// Scan the stores again.
     Rescan,
     SetFavorite {

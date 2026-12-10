@@ -336,6 +336,15 @@
           note: "The layout the launcher opens with",
         },
         ...LAYOUTS.map(layoutSwitch),
+        {
+          label: "Desktop layout",
+          path: "/ui/desktop_window",
+          choices: [
+            { value: false, label: "Full screen" },
+            { value: true, label: "Window" },
+          ],
+          note: "In a window you move and size it yourself (sofa remembers where). With a game running, Guide still shows its menu full screen.",
+        },
       ],
     },
     {
