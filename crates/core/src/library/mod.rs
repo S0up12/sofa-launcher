@@ -32,7 +32,8 @@ pub mod ubisoft;
 pub mod xbox;
 
 pub use model::{
-    About, Art, ArtFit, Game, Launch, Source, epic_id, exe_id, folder_id, gog_id, steam_id,
+    About, Achievement, Art, ArtFit, Game, Launch, Source, epic_id, exe_id, folder_id, gog_id,
+    steam_id,
 };
 pub use registry::{Program, installed_programs, split_command, uninstall_command};
 pub use scan::{ScanError, ScanReport, StoreScan, add_owned, scan_all};

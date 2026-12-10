@@ -661,6 +661,7 @@ export type AgentCommand =
   | { type: "close_game" }
   | { type: "ready" }
   | { type: "export_diagnostics" }
+  | { type: "achievements"; game_id: string }
   | { type: "update_status" }
   | { type: "install_update" }
   | { type: "reset_settings" }
@@ -767,6 +768,10 @@ export async function toAgent(msg: AgentCommand): Promise<void> {
       mockSettings.input = structuredClone(DEFAULT_SETTINGS.input);
       for (const listener of mockSettingsListeners) listener(structuredClone(mockSettings));
     }
+    if (msg.type === "achievements") {
+      const list = msg.game_id.startsWith("steam:") ? MOCK_ACHIEVEMENTS : [];
+      setTimeout(() => mockAchievementsListeners.forEach((l) => l(msg.game_id, list)), 100);
+    }
     if (msg.type === "export_diagnostics") {
       const file = String.raw`C:\Users\you\Desktop\sofa-diagnostics-2026-12-03-1405.zip`;
       setTimeout(() => mockDiagnosticsListeners.forEach((l) => l(file)), 600);
@@ -774,6 +779,36 @@ export async function toAgent(msg: AgentCommand): Promise<void> {
     return;
   }
   await call("to_agent", { msg });
+}
+
+/** One Steam achievement (from the Steam client's cache on this PC). */
+export type Achievement = {
+  name: string;
+  /** Empty for a hidden one not yet earned. */
+  description: string;
+  icon: string;
+  /** Unix seconds when earned (0: no time kept); null: locked. */
+  unlocked: number | null;
+  hidden: boolean;
+};
+
+const MOCK_ACHIEVEMENTS: Achievement[] = [
+  { name: "First steps", description: "Finish the prologue.", icon: "", unlocked: 1_729_789_602, hidden: false },
+  { name: "Collector", description: "Find every relic.", icon: "", unlocked: null, hidden: false },
+  { name: "Secret ending", description: "", icon: "", unlocked: null, hidden: true },
+];
+const mockAchievementsListeners = new Set<(game: string, list: Achievement[]) => void>();
+
+/** Subscribe to [`achievements`] answers: a game's id and its list (empty: none cached). */
+export function onAchievements(handler: (game: string, list: Achievement[]) => void): () => void {
+  mockAchievementsListeners.add(handler);
+  const stop = isTauri()
+    ? subscribe<{ game_id: string; list: Achievement[] }>("achievements", (a) => handler(a.game_id, a.list)).stop
+    : () => {};
+  return () => {
+    mockAchievementsListeners.delete(handler);
+    stop();
+  };
 }
 
 const mockDiagnosticsListeners = new Set<(file: string | null) => void>();

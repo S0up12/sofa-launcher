@@ -60,6 +60,7 @@ pub const SHOWCASE_ART_EVENT: &str = "showcase_art";
 pub const SETUP_EVENT: &str = "setup";
 /// Where an exported diagnostics zip went (`null`: it failed).
 pub const DIAGNOSTICS_EVENT: &str = "diagnostics";
+pub const ACHIEVEMENTS_EVENT: &str = "achievements";
 /// The update state, as the whole message.
 pub const UPDATE_EVENT: &str = "update";
 
@@ -440,6 +441,12 @@ fn handle(app: &AppHandle, msg: ToShell) {
             }
             // A game: full screen for the Guide menu; none: back in a window if wanted.
             crate::window::apply(app);
+        }
+        ToShell::Achievements { game_id, list } => {
+            let payload = serde_json::json!({ "game_id": game_id, "list": list });
+            if let Err(e) = app.emit(ACHIEVEMENTS_EVENT, payload) {
+                eprintln!("sofa-shell: emit achievements: {e}");
+            }
         }
         ToShell::Diagnostics { file } => {
             if let Err(e) = app.emit(DIAGNOSTICS_EVENT, file) {

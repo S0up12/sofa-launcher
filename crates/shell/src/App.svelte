@@ -20,6 +20,8 @@
     setDemo,
     setWindowed,
     onWindowed,
+    onAchievements,
+    type Achievement,
     onOverlay,
     onNav,
     onPad,
@@ -68,6 +70,7 @@
   import Gamepad2Icon from "@lucide/svelte/icons/gamepad-2";
   import ImageIcon from "@lucide/svelte/icons/image";
   import ImagesIcon from "@lucide/svelte/icons/images";
+  import TrophyIcon from "@lucide/svelte/icons/trophy";
   import PanelLeftIcon from "@lucide/svelte/icons/panel-left";
   import Rows3Icon from "@lucide/svelte/icons/rows-3";
   import LayoutGridIcon from "@lucide/svelte/icons/layout-grid";
@@ -660,6 +663,39 @@
       void setFavorite(tile.id, !tile.favorite);
     }
     else if (nav === "settings" && tile.about?.screenshots?.length) shots = { list: tile.about.screenshots, at: 0 };
+    else if (nav === "view" && trophyList.length) trophyAt = 0;
+  }
+
+  /** The open game's Steam achievements (asked for when its details open). */
+  let trophies = $state<{ game: string; list: Achievement[] }>();
+  $effect(() => onAchievements((game, list) => (trophies = { game, list })));
+  $effect(() => {
+    if (selected?.startsWith("steam:")) void toAgent({ type: "achievements", game_id: selected });
+  });
+  /** Earned first (newest on top), then locked, the hidden ones last. */
+  const trophyList = $derived(
+    trophies && trophies.game === selected
+      ? [...trophies.list].sort(
+          (a, b) => (b.unlocked ?? -1) - (a.unlocked ?? -1) || Number(a.hidden) - Number(b.hidden),
+        )
+      : [],
+  );
+  const trophyCount = $derived(trophyList.filter((a) => a.unlocked !== null).length);
+  /** The achievements list over the details (View): the focused row; none: closed. */
+  let trophyAt = $state<number>();
+  /** The mouse picked the row: the list stays where it is (it scrolls for the pad). */
+  let trophyMouse = false;
+  const earnedOn = (s: number) =>
+    s ? new Date(s * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "Earned";
+
+  function trophiesNav(nav: Nav) {
+    const n = trophyList.length;
+    if (trophyAt === undefined) return;
+    trophyMouse = false;
+    if (nav === "up" || nav === "down") trophyAt = clampi(trophyAt + (nav === "up" ? -1 : 1), n);
+    else if (nav === "left_shoulder" || nav === "right_shoulder")
+      trophyAt = clampi(trophyAt + (nav === "left_shoulder" ? -6 : 6), n);
+    else if (nav === "back" || nav === "view" || nav === "accept") trophyAt = undefined;
   }
 
   /** Uninstall asks for a second press within this long. */
@@ -1006,7 +1042,7 @@
   }
 
   /** A panel is over the library: its buttons, not the library's, are the ones to press. */
-  const panel = $derived(menu || !!stores || !!picker || !!shots || setup);
+  const panel = $derived(menu || !!stores || !!picker || !!shots || trophyAt !== undefined || setup);
   /** Thumbnails that failed to load are left out. */
   let brokenThumbs = $state<Record<string, true>>({});
   const pickerChoices = $derived(picker?.art?.choices.filter((c) => artUrl(c.thumb) && !brokenThumbs[c.thumb]) ?? []);
@@ -1089,6 +1125,8 @@
         tool("south", t.installed ? "Play" : "Install", t.installed ? PlayIcon : DownloadIcon, () => detailsNav("accept")),
       tool("start", t.favorite ? "Unfavourite" : "Favourite", StarIcon, () => detailsNav("menu"), t.favorite),
       !!t.about?.screenshots?.length && tool("north", "Screenshots", ImagesIcon, () => detailsNav("settings")),
+      !!trophyList.length &&
+        tool("select", `Achievements ${trophyCount} / ${trophyList.length}`, TrophyIcon, () => detailsNav("view")),
       t.installed &&
         t.uninstall &&
         tool("west", uninstallAsk === t.id ? "Press again to uninstall" : "Uninstall", TrashIcon, () => detailsNav("west")),
@@ -1100,6 +1138,7 @@
     void selected;
     detailAt = 0;
     uninstallAsk = undefined;
+    trophyAt = undefined;
   });
 
   /** D-pad along a row of icons: left / right move, A presses. False: not a row move. */
@@ -1479,6 +1518,10 @@
     }
     if (shots) {
       shotsNav(shots, nav);
+      return;
+    }
+    if (trophyAt !== undefined) {
+      trophiesNav(nav);
       return;
     }
     if (selected) {
@@ -2006,7 +2049,7 @@
     {playing}
     {restored}
     asleep={gameUp || dimmed}
-    hidden={!!overlay || menu || !!stores || !!shots}
+    hidden={!!overlay || menu || !!stores || !!shots || trophyAt !== undefined}
   >
     {#snippet actions(_: GameTile)}
       <div class="row down">
@@ -2239,6 +2282,40 @@
         {@render icon(tool("rb", "Next", ChevronRightIcon, () => handleNav("right")))}
         {@render icon(tool("east", "Back", ArrowLeftIcon, () => handleNav("back")))}
       </p>
+    </div>
+  {:else if trophyAt !== undefined}
+    <div class="menu trophies">
+      <nav class="menu-rail">
+        <h2 class="menu-title">Achievements</h2>
+        <p class="menu-subject">{focusedTile?.title}</p>
+        <p class="trophy-count">{trophyCount} / {trophyList.length} earned</p>
+      </nav>
+      <section class="menu-page">
+        <ol class="trophy-rows">
+          {#each trophyList as a, i (i)}
+            <li
+              class={["menu-row", { focused: i === trophyAt, locked: a.unlocked === null }]}
+              onmouseenter={() => {
+                trophyMouse = true;
+                trophyAt = i;
+              }}
+              {@attach (el) => {
+                if (i === trophyAt && !trophyMouse) el.scrollIntoView({ block: "nearest", behavior: motion.fades ? "smooth" : "instant" });
+              }}
+            >
+              {#if a.icon}<img src={a.icon} alt="" loading="lazy" />{:else}<span class="no-icon"><TrophyIcon /></span>{/if}
+              <div>
+                <strong>{a.hidden && a.unlocked === null ? "Hidden achievement" : a.name}</strong>
+                {#if a.description}<span>{a.description}</span>{/if}
+              </div>
+              <span class="when">{a.unlocked === null ? "" : earnedOn(a.unlocked)}</span>
+            </li>
+          {/each}
+        </ol>
+        <p class="menu-hints">
+          {@render icon(tool("east", "Back", ArrowLeftIcon, () => handleNav("back")))}
+        </p>
+      </section>
     </div>
   {:else if picker}
     <div class="overlay">
@@ -3053,6 +3130,86 @@
     position: absolute;
     bottom: 4vh;
     margin: 0;
+  }
+
+  /* A game's achievements: one column over the dimmed details, earned ones bright. */
+  .trophies {
+    z-index: 5;
+  }
+
+  .trophy-count {
+    margin: 0;
+    font-size: var(--text-m);
+    color: var(--ink-muted);
+  }
+
+  /* Padding so the focus outline is not cut off by the scroll box. */
+  .trophy-rows {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4vh;
+    margin: 0;
+    /* As in Settings: fades top and bottom, with room as deep as them. */
+    padding: 2.5vh 0.6vh 4.5vh;
+    mask-image: linear-gradient(transparent, #000 2vh, #000 calc(100% - 4vh), transparent);
+    list-style: none;
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+
+  .trophy-rows .menu-row {
+    display: grid;
+    grid-template-columns: 6vh 1fr auto;
+    gap: 1.6vw;
+    padding-block: 1.2vh;
+    scroll-margin-block: 2.5vh 4.5vh;
+  }
+
+  .trophy-rows .locked:not(.focused) {
+    opacity: 0.6;
+  }
+
+  .trophy-rows img,
+  .trophy-rows .no-icon {
+    width: 6vh;
+    height: 6vh;
+    border-radius: var(--radius-s);
+  }
+
+  .trophy-rows .no-icon {
+    display: grid;
+    place-items: center;
+    background: var(--line);
+  }
+
+  .trophy-rows .no-icon :global(svg) {
+    width: 3vh;
+    height: 3vh;
+  }
+
+  .trophy-rows div {
+    display: grid;
+    gap: 0.3vh;
+  }
+
+  .trophy-rows strong {
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .trophy-rows .focused strong {
+    color: var(--focus);
+  }
+
+  .trophy-rows div span,
+  .trophy-rows .when {
+    font-size: var(--text-s);
+  }
+
+  .trophy-rows .when {
+    white-space: nowrap;
   }
 
   /* Placing the print on a disc: the disc alone, over the cases. */

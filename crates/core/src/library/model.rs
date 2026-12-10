@@ -162,6 +162,20 @@ pub struct Game {
     pub about: Option<About>,
 }
 
+/// One Steam achievement, as the Steam client caches it on this PC.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Achievement {
+    pub name: String,
+    /// Empty for a hidden one not yet earned.
+    pub description: String,
+    /// Its icon (the grey one while locked); empty: none.
+    pub icon: String,
+    /// When it was earned (Unix seconds; 0 if Steam kept no time); `None`: locked.
+    pub unlocked: Option<u64>,
+    /// Steam hides it until it is earned.
+    pub hidden: bool,
+}
+
 /// A game's store blurb and facts, for the details view.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct About {

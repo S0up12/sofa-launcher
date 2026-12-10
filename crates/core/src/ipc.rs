@@ -5,7 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::library::{ArtFit, GameTile};
+use crate::library::{Achievement, ArtFit, GameTile};
 use crate::settings::{CaseColor, PadStyle};
 
 /// Base name of the pipe the agent listens on; the real name adds the session id
@@ -204,6 +204,11 @@ pub enum ToShell {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         problem: Option<String>,
     },
+    /// Answer to [`ToAgent::Achievements`]: empty when Steam has none cached for it.
+    Achievements {
+        game_id: String,
+        list: Vec<Achievement>,
+    },
     /// Answer to [`ToAgent::ExportDiagnostics`]: the zip's path, or `None` if it failed.
     Diagnostics {
         file: Option<String>,
@@ -321,6 +326,10 @@ pub enum ToAgent {
     /// Zip logs, settings (no secrets) and the game list to the Desktop (answered with
     /// [`ToShell::Diagnostics`]).
     ExportDiagnostics,
+    /// A Steam game's achievements, for its details (answered with [`ToShell::Achievements`]).
+    Achievements {
+        game_id: String,
+    },
     /// Ask for [`ToShell::Update`].
     UpdateStatus,
     /// Download the available update, then hand over to its setup (sofa closes).

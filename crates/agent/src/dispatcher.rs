@@ -148,6 +148,8 @@ pub enum Action {
     },
     /// Zip the diagnostics to the Desktop.
     ExportDiagnostics,
+    /// Send a Steam game's achievements to the shell.
+    SendAchievements(String),
     /// Display and Controller settings back to their defaults.
     ResetSettings,
     /// Tell the shell where the diagnostics went (`None`: failed).
@@ -341,6 +343,7 @@ fn decide_shell(msg: &ToAgent) -> Vec<Action> {
         }],
         ToAgent::Rescan => vec![Action::Rescan],
         ToAgent::ExportDiagnostics => vec![Action::ExportDiagnostics],
+        ToAgent::Achievements { game_id } => vec![Action::SendAchievements(game_id.clone())],
         ToAgent::UpdateStatus => vec![Action::SendUpdate],
         ToAgent::InstallUpdate => vec![Action::InstallUpdate],
         ToAgent::ResetSettings => vec![Action::ResetSettings],
@@ -1009,6 +1012,7 @@ impl Dispatcher {
                 }
                 ToAgent::Rescan => tracing::info!("rescan requested"),
                 ToAgent::ExportDiagnostics => tracing::info!("diagnostics export requested"),
+                ToAgent::Achievements { .. } => {}
                 ToAgent::UpdateStatus => {}
                 ToAgent::InstallUpdate => tracing::info!("update install requested"),
                 ToAgent::ResetSettings => tracing::info!("settings reset requested"),
@@ -2248,6 +2252,18 @@ impl Dispatcher {
                 None => self.pipe.send(ToShell::Diagnostics { file: None }),
             },
             Action::DiagnosticsSaved(file) => self.pipe.send(ToShell::Diagnostics { file }),
+            Action::SendAchievements(game_id) => {
+                // Two small local files: read here, not on a thread.
+                let list = game_id
+                    .strip_prefix("steam:")
+                    .and_then(|a| a.parse().ok())
+                    .zip(sofa_core::library::steam::find_root())
+                    .map(|(appid, root)| {
+                        sofa_core::library::steam_cache::achievements(&root, appid)
+                    })
+                    .unwrap_or_default();
+                self.pipe.send(ToShell::Achievements { game_id, list });
+            }
             Action::ResetSettings => {
                 self.apply_settings(self.settings.with_display_and_controller_defaults());
                 self.send_settings();
