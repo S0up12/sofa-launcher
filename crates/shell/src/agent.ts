@@ -67,6 +67,8 @@ export type Settings = {
     glint: boolean;
     fades: boolean;
     trailers: boolean;
+    /** The details' trailer plays its sound. */
+    trailer_sound: boolean;
     /** A row of screenshots in the details (Y opens them either way). */
     detail_screenshots: boolean;
     /** The selected icon shows its pad button (or key) on its corner. */
@@ -141,6 +143,7 @@ export const DEFAULT_SETTINGS: Settings = {
     glint: true,
     fades: true,
     trailers: true,
+    trailer_sound: false,
     detail_screenshots: false,
     shortcut_badges: true,
     sounds: true,

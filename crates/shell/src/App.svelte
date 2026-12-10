@@ -2001,6 +2001,7 @@
     logoSize={ui.logo_size}
     caseColor={ui.case_color}
     {motion}
+    trailerSound={settings.ui.trailer_sound}
     {selected}
     {playing}
     {restored}

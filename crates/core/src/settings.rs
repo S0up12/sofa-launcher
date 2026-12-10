@@ -299,6 +299,8 @@ pub struct UiSettings {
     pub fades: bool,
     /// The store trailer plays behind a game's details.
     pub trailers: bool,
+    /// The trailer behind the details plays its sound (the Rows banner stays silent).
+    pub trailer_sound: bool,
     /// A row of the store's screenshots in a game's details (Y shows them either way).
     pub detail_screenshots: bool,
     /// The selected icon shows the pad button (or key) that does the same on its corner.
@@ -388,6 +390,7 @@ impl Default for UiSettings {
             glint: true,
             fades: true,
             trailers: true,
+            trailer_sound: false,
             detail_screenshots: false,
             shortcut_badges: true,
             sounds: true,

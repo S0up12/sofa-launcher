@@ -184,7 +184,7 @@
   const PRESET_KEYS = [
     "default_view", "default_layout", "hidden_layouts", "hints", "glyphs", "shortcut_badges", "sounds", "volume", "idle_dim", "clock", "wordmark", "game_count", "logo_size", "background_blur",
     "backlight", "reflections", "case_header", "case_color", "case_motion", "disc_animation", "glint", "fades",
-    "trailers", "detail_screenshots", "layouts",
+    "trailers", "trailer_sound", "detail_screenshots", "layouts",
   ] as const;
   const PRESET_OPS = ["Apply", "Overwrite", "Delete"] as const;
   /** Each preset row's picked operation, and the one waiting for a second press. */
@@ -272,7 +272,8 @@
           ],
           note: "Steam and Epic games you own but have not installed. The library's filter icon switches this too.",
         },
-        { label: "Trailers", path: "/ui/trailers", choices: ON_OFF, note: "A game's store trailer plays, muted, behind its details and on top of Rows" },
+        { label: "Trailers", path: "/ui/trailers", choices: ON_OFF, note: "A game's store trailer plays behind its details and on top of Rows" },
+        { label: "Trailer sound", path: "/ui/trailer_sound", choices: ON_OFF, note: "The trailer behind the details plays its sound; on top of Rows it stays silent" },
         {
           label: "Screenshots in details",
           path: "/ui/detail_screenshots",

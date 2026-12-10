@@ -58,6 +58,8 @@
     tilt: [number, number];
     /** Counts pad and key presses: the mouse's hover and turn end at each. */
     presses: number;
+    /** The details' trailer plays its sound. */
+    trailerSound: boolean;
     /** Platform: cases in their console's colour; otherwise all in that colour. A game's
      *  own `case_color` wins. */
     caseColor: CaseColor;
@@ -107,6 +109,7 @@
     motion,
     tilt,
     presses,
+    trailerSound,
     caseColor,
     selected,
     playing,
@@ -373,7 +376,7 @@
   /** Seconds a game stays in the banner, without and with a trailer. */
   const STAY = [12, 30];
 
-  /** The store trailer behind the details: muted, looping, once they have been open a
+  /** The store trailer behind the details: looping (heard only there, when chosen), once they have been open a
    *  moment (passing through the details fetches nothing); it fades in when it plays. */
   const TRAILER_WAIT = 1200;
   /** A trailer is playing: the background art makes way for it. */
@@ -396,7 +399,7 @@
     // Behind the details it is dimmed; the banner shows it in full.
     const quality = featured ? 1080 : 720;
     let stop = () => {};
-    const timer = setTimeout(() => (stop = playTrailer(video, manifest, quality)), TRAILER_WAIT);
+    const timer = setTimeout(() => (stop = playTrailer(video, manifest, quality, trailerSound)), TRAILER_WAIT);
     const show = () => {
       video.classList.add("on");
       trailerOn = true;
@@ -458,7 +461,7 @@
     <video
       class="trailer"
       bind:this={trailerEl}
-      muted
+      muted={!(details && trailerSound && !playing)}
       loop
       playsinline
       use:trailer={tile.about.trailer}
