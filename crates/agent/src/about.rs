@@ -1,6 +1,8 @@
 //! One-time lookup of what a game is about (summary, developer, release date, genres) on
 //! the Steam store, for the details view. Steam games by app id, other stores by an exact
-//! title match in the store search. Only the app id or the title is sent.
+//! title match in the store search. Only the app id or the title is sent. A game Steam
+//! knows nothing about is asked of its own store by its own id: Epic's catalog cache on
+//! this PC, GOG's and Microsoft's product pages.
 //!
 //! ponytail: the store allows ~200 requests per 5 minutes; past that a lookup fails and the
 //! game is asked for again after the next scan.
@@ -33,14 +35,107 @@ pub fn spawn(games: Vec<(String, String)>, events: EventSender) {
 
 /// Nothing found is an empty [`About`], not an error.
 fn lookup(id: &str, title: &str) -> Result<About> {
-    let Some(appid) = steam_appid(id, title)? else {
-        return Ok(About::default());
+    let steam = match steam_appid(id, title)? {
+        Some(appid) => {
+            let body = https_get(HOST, &format!("/api/appdetails?appids={appid}&l=english"))?;
+            about(&appid, &serde_json::from_str(&body).context("bad JSON")?)
+        }
+        None => About::default(),
     };
-    let body = https_get(HOST, &format!("/api/appdetails?appids={appid}&l=english"))?;
-    Ok(about(
-        &appid,
-        &serde_json::from_str(&body).context("bad JSON")?,
-    ))
+    if !steam.summary.is_empty() {
+        return Ok(steam);
+    }
+    Ok(own_store(id)?.unwrap_or(steam))
+}
+
+/// The game's own store, by its own id. `None`: a store without one (folders, Rockstar,
+/// Battle.net) or nothing there.
+fn own_store(id: &str) -> Result<Option<About>> {
+    if let Some(app) = id.strip_prefix("epic:") {
+        let bytes =
+            sofa_core::library::epic::default_catalog_cache().and_then(|p| std::fs::read(p).ok());
+        return Ok(bytes.and_then(|b| sofa_core::library::epic::catalog_about(&b, app)));
+    }
+    if let Some(product) = id.strip_prefix("gog:") {
+        let path = format!(
+            "/products/{}?expand=description,screenshots&locale=en-US",
+            encode(product)
+        );
+        let body = https_get("api.gog.com", &path)?;
+        return Ok(gog(&serde_json::from_str(&body).context("bad JSON")?));
+    }
+    if let Some(family) = id.strip_prefix("xbox:") {
+        let path = format!(
+            "/v7.0/products/lookup?alternateId=PackageFamilyName&value={}&market=US&languages=en-US&fieldsTemplate=details",
+            encode(family)
+        );
+        let body = https_get("displaycatalog.mp.microsoft.com", &path)?;
+        return Ok(xbox(&serde_json::from_str(&body).context("bad JSON")?));
+    }
+    Ok(None)
+}
+
+/// GOG's product page (`api.gog.com/products/<id>`).
+fn gog(d: &serde_json::Value) -> Option<About> {
+    let text = |key: &str| plain(d["description"][key].as_str().unwrap_or(""));
+    let summary = Some(text("lead"))
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| text("full"));
+    (!summary.is_empty()).then(|| About {
+        summary: cut(summary),
+        released: d["release_date"].as_str().unwrap_or("").to_owned(),
+        screenshots: d["screenshots"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|s| s["formatter_template_url"].as_str())
+            .map(|t| t.replace("{formatter}", "ggvgl_2x"))
+            .take(SCREENSHOTS_MAX)
+            .collect(),
+        ..About::default()
+    })
+}
+
+/// Microsoft's store catalog, looked up by the app's package family name.
+fn xbox(d: &serde_json::Value) -> Option<About> {
+    let product = &d["Products"][0];
+    let p = &product["LocalizedProperties"][0];
+    let text = |key: &str| plain(p[key].as_str().unwrap_or(""));
+    let summary = Some(text("ShortDescription"))
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| text("ProductDescription"));
+    (!summary.is_empty()).then(|| About {
+        summary: cut(summary),
+        developer: p["DeveloperName"].as_str().unwrap_or("").to_owned(),
+        released: product["MarketProperties"][0]["OriginalReleaseDate"]
+            .as_str()
+            .unwrap_or("")
+            .to_owned(),
+        genres: product["Properties"]["Categories"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|g| g.as_str().map(str::to_owned))
+            .collect(),
+        screenshots: p["Images"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|i| i["ImagePurpose"] == "Screenshot")
+            .filter_map(|i| i["Uri"].as_str())
+            .map(|u| format!("https:{u}"))
+            .take(SCREENSHOTS_MAX)
+            .collect(),
+        ..About::default()
+    })
+}
+
+/// At most [`SUMMARY_MAX`] characters, cut with an ellipsis.
+fn cut(summary: String) -> String {
+    match summary.char_indices().nth(SUMMARY_MAX) {
+        Some((at, _)) => format!("{}…", summary[..at].trim_end()),
+        None => summary,
+    }
 }
 
 /// The game's Steam app id: its own for a Steam game, else the store search hit with the
@@ -124,10 +219,7 @@ fn about(appid: &str, answer: &serde_json::Value) -> About {
     };
     let summary = plain(d["short_description"].as_str().unwrap_or(""));
     About {
-        summary: match summary.char_indices().nth(SUMMARY_MAX) {
-            Some((cut, _)) => format!("{}…", summary[..cut].trim_end()),
-            None => summary,
-        },
+        summary: cut(summary),
         developer: strings(&d["developers"], None).join(", "),
         released: d["release_date"]["date"].as_str().unwrap_or("").to_owned(),
         genres: strings(&d["genres"], Some("description")),
@@ -184,6 +276,41 @@ fn plain(html: &str) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn own_stores_fill_in_for_steam() {
+        let page = json!({
+            "release_date": "2011-05-09T23:00:00+0200",
+            "description": {"lead": "", "full": "<p>The Witcher &amp; more.</p>"},
+            "screenshots": [{"formatter_template_url": "https://images-2.gog-statics.com/a_{formatter}.png"}],
+        });
+        let about = gog(&page).unwrap();
+        assert_eq!(about.summary, "The Witcher & more.");
+        assert_eq!(
+            about.screenshots,
+            ["https://images-2.gog-statics.com/a_ggvgl_2x.png"]
+        );
+        assert!(gog(&json!({"description": {}})).is_none());
+
+        let catalog = json!({"Products": [{
+            "LocalizedProperties": [{"ShortDescription": "Blocks.", "DeveloperName": "Mojang",
+                "Images": [{"ImagePurpose": "Logo", "Uri": "//x/logo"},
+                           {"ImagePurpose": "Screenshot", "Uri": "//store-images.s-microsoft.com/image/s1"}]}],
+            "MarketProperties": [{"OriginalReleaseDate": "2021-11-02T16:00:00Z"}],
+            "Properties": {"Categories": ["Action & adventure"]},
+        }]});
+        let about = xbox(&catalog).unwrap();
+        assert_eq!(
+            (about.summary.as_str(), about.developer.as_str()),
+            ("Blocks.", "Mojang")
+        );
+        assert_eq!(
+            about.screenshots,
+            ["https://store-images.s-microsoft.com/image/s1"]
+        );
+        assert_eq!(about.genres, ["Action & adventure"]);
+        assert!(xbox(&json!({"Products": []})).is_none());
+    }
 
     #[test]
     fn search_takes_only_the_same_game() {

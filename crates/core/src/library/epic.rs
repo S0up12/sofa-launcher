@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-use super::model::{Game, Launch, Source, epic_id};
+use super::model::{About, Game, Launch, Source, epic_id};
 use super::scan::{ScanError, StoreScan};
 
 /// `%ProgramData%\Epic\EpicGamesLauncher\Data\Manifests`, if `ProgramData` is set.
@@ -55,6 +55,10 @@ struct CatalogItem {
     main_game_item: Option<MainGame>,
     #[serde(default)]
     release_info: Vec<Release>,
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    developer: String,
 }
 
 #[derive(Deserialize)]
@@ -117,6 +121,31 @@ pub fn parse_catalog_cache(bytes: &[u8]) -> Option<Vec<Game>> {
             })
             .collect(),
     )
+}
+
+/// What Epic's catalog cache says about the game `app` (its `AppName`): its blurb and
+/// developer. `None` when the cache does not have it or has no blurb (for most games it
+/// keeps just the title there).
+pub fn catalog_about(bytes: &[u8], app: &str) -> Option<About> {
+    use base64::Engine;
+    let json = base64::engine::general_purpose::STANDARD
+        .decode(bytes.trim_ascii())
+        .ok()?;
+    let items: Vec<CatalogItem> = serde_json::from_slice(&json).ok()?;
+    let item = items.into_iter().find(|i| {
+        i.main_game_item.as_ref().is_none_or(|m| m.id.is_empty())
+            && i.release_info.iter().any(|r| r.app_id == app)
+    })?;
+    let summary = item
+        .description
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    (!summary.is_empty() && !summary.eq_ignore_ascii_case(item.title.trim())).then(|| About {
+        summary,
+        developer: item.developer,
+        ..About::default()
+    })
 }
 
 /// Parse every `*.item` in `dir`. A missing folder (Epic not installed) is not an error.

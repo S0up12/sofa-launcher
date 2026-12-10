@@ -119,3 +119,23 @@ fn live_catalog_cache() {
     println!("{} owned Epic games", games.len());
     assert!(!games.is_empty());
 }
+
+#[test]
+fn catalog_cache_tells_about_a_base_game() {
+    use base64::Engine;
+    let items = serde_json::json!([
+        {"title": "Control OST", "description": "Music", "mainGameItem": {"id": "base"},
+         "releaseInfo": [{"appId": "Calluna"}]},
+        {"title": "Control", "description": "A  supernatural\n3rd person game.", "developer": "Remedy",
+         "mainGameItem": {"namespace": "", "id": ""}, "releaseInfo": [{"appId": "Calluna"}]},
+    ]);
+    let bin = base64::engine::general_purpose::STANDARD.encode(items.to_string());
+    let about = epic::catalog_about(bin.as_bytes(), "Calluna").unwrap();
+    assert_eq!(about.summary, "A supernatural 3rd person game.");
+    assert_eq!(about.developer, "Remedy");
+    assert!(epic::catalog_about(bin.as_bytes(), "Other").is_none());
+    // Most entries repeat the title as their description: nothing to show.
+    let bare = serde_json::json!([{"title": "RAGE 2", "description": "RAGE 2", "releaseInfo": [{"appId": "r2"}]}]);
+    let bin = base64::engine::general_purpose::STANDARD.encode(bare.to_string());
+    assert!(epic::catalog_about(bin.as_bytes(), "r2").is_none());
+}
