@@ -1383,6 +1383,8 @@
 
   /** The picker's focus, or Desktop's or Rows', came from the mouse. */
   let pointedAt = false;
+  /** Pad and key presses so far: each ends the mouse's hover on the cases. */
+  let presses = $state(0);
 
   /** What changed on screen: a press that changes nothing (L2 in Settings, Left at the
    *  first game) makes no sound. */
@@ -1425,6 +1427,7 @@
   function runNav(nav: Nav) {
     cursorHidden = true;
     pointedAt = false;
+    presses++;
     if (overlay) {
       overlayNav(nav);
       return;
@@ -1817,6 +1820,10 @@
   onclick={onClick}
   oncontextmenu={onContextMenu}
   onmouseup={onMouseUp}
+  onmousedown={(e) => {
+    // A click anywhere else is done typing: the pad would get the letter board next.
+    if (listSearch && !(e.target as Element).closest(".search")) leaveSearch();
+  }}
   onpaste={onPaste}
 />
 
@@ -1950,6 +1957,7 @@
     bind:this={carousel}
     {tiles}
     {focused}
+    {presses}
     tilt={fitEdit ? [0, 0] : tilt}
     editFit={fitEdit && !fitEdit.disc ? { id: fitEdit.id, fit: fitEdit.shown } : undefined}
     header={ui.case_header}
@@ -2458,7 +2466,7 @@
     stroke-linejoin: round;
   }
 
-  /* Takes the free space, so the clock always ends up on the right. */
+  /* Takes the free space, so the buttons end up on the right. */
   .count {
     flex: 1;
     font-size: 2.4vh;
@@ -2796,7 +2804,12 @@
     vertical-align: -0.35em;
   }
 
+  /* In the middle of the top row, so the buttons sit in the corner. */
   .clock {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    translate: -50% -50%;
     font-size: 3.5vh;
     font-variant-numeric: tabular-nums;
   }

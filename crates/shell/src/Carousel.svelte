@@ -56,6 +56,8 @@
     motion: Motion;
     /** Right stick in percent (+x right, +y down): turns the focused case a little. */
     tilt: [number, number];
+    /** Counts pad and key presses: the mouse's hover and turn end at each. */
+    presses: number;
     /** Platform: cases in their console's colour; otherwise all in that colour. A game's
      *  own `case_color` wins. */
     caseColor: CaseColor;
@@ -104,6 +106,7 @@
     logoSize,
     motion,
     tilt,
+    presses,
     caseColor,
     selected,
     playing,
@@ -174,7 +177,7 @@
       }
       const lo = Math.max(0, starts[i] - 2);
       return l.tiles.slice(lo, starts[i] + grid.cols + 2).map((tile, j) => {
-        const on = i === at.line && lo + j === at.col;
+        const on = !loose && i === at.line && lo + j === at.col;
         return { tile, key: caseKey(l, tile), focused: on, place: placeRows(rowAt(i), lo + j - starts[i], on, grid) };
       });
     });
@@ -190,10 +193,10 @@
           return {
             tile,
             key: tile.id,
-            focused: i === focused,
+            focused: i === focused && !loose,
             place:
               layout === "desktop" || layout === "rows"
-                ? placeFlat(i, focused, top, flat)
+                ? placeFlat(i, loose ? -1 : focused, top, flat)
                 : place(i, focused, layout, anchor ?? focused),
           };
         });
@@ -235,6 +238,14 @@
   // held): its offset from the case's middle, in percent of the half size.
   const MOUSE_TILT = 0.6;
   let mouseTilt = $state<[number, number]>([0, 0]);
+  /** The walls and Rows, where the mouse selects: it left the cases, so none is lit. */
+  let loose = $state(false);
+  const picking = $derived(layout === "wall" || layout === "desktop" || !!rows);
+  $effect(() => {
+    void presses;
+    loose = false;
+    mouseTilt = [0, 0];
+  });
   $effect(() => {
     const stick = tilt[0] || tilt[1];
     stage?.setTilt(...(stick || editFit ? tilt : mouseTilt));
@@ -277,7 +288,8 @@
   function hover(x: number, y: number, over: boolean) {
     if (drag) return; // the case under the cursor changes with every step
     const key = over ? stage?.pick(x, y) : undefined;
-    if (key && (layout === "wall" || layout === "desktop" || rows) && key !== tileKey) to(key, onhover);
+    if (key && picking && key !== tileKey) to(key, onhover);
+    if (picking) loose = !key;
     const b = over && tileKey ? stage?.box(tileKey) : undefined;
     const pct = (v: number) => Math.max(-100, Math.min(100, v * 100 * MOUSE_TILT));
     const inside = b && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
@@ -421,6 +433,7 @@
 </script>
 
 <svelte:window onmousemove={onMouseMove} />
+<svelte:document onmouseleave={() => (loose = picking)} />
 
 <div
   class={[
