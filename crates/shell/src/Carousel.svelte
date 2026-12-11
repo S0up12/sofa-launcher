@@ -710,7 +710,7 @@
 
   .banner h2 {
     margin: 0 0 1vh;
-    font-size: 6vh;
+    font-size: calc(6vh * var(--text-scale-big));
     line-height: 1.1;
     font-weight: 700;
     text-wrap: balance;
@@ -730,7 +730,7 @@
 
   .banner p {
     margin: 0;
-    font-size: 2.4vh;
+    font-size: calc(2.4vh * var(--text-scale));
     color: var(--ink);
   }
 
@@ -816,7 +816,7 @@
 
   .info h2 {
     margin: 0;
-    font-size: 4.4vh;
+    font-size: calc(4.4vh * var(--text-scale-big));
     font-weight: 700;
     white-space: nowrap;
     overflow: clip;
@@ -840,7 +840,7 @@
   .info p {
     margin: 0.8vh 0 0;
     min-height: 3vh;
-    font-size: 2.4vh;
+    font-size: calc(2.4vh * var(--text-scale));
     color: var(--ink-muted);
   }
 
@@ -857,7 +857,7 @@
   }
 
   .shelf .info h2 {
-    font-size: 5.6vh;
+    font-size: calc(5.6vh * var(--text-scale-big));
     line-height: 1.1;
     white-space: normal;
     text-wrap: balance;
@@ -893,7 +893,7 @@
     top: 0;
     left: var(--wall);
     margin: 0;
-    font-size: 2.6vh;
+    font-size: calc(2.6vh * var(--text-scale));
     line-height: 1.2;
     font-weight: 600;
     color: var(--ink-muted);
@@ -942,7 +942,7 @@
   }
 
   .flat:not(.lowered, .playing) .info h2 {
-    font-size: 3vh;
+    font-size: calc(3vh * var(--text-scale));
     line-height: 1.2;
   }
 
@@ -957,7 +957,7 @@
   .flat:not(.lowered, .playing) .info p {
     margin: 0;
     min-height: 2.8vh;
-    font-size: 2vh;
+    font-size: calc(2vh * var(--text-scale));
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -997,7 +997,7 @@
     display: flex;
     align-items: flex-end;
     overflow: clip;
-    font-size: 6vh;
+    font-size: calc(6vh * var(--text-scale-big));
     line-height: 1.1;
     font-weight: 700;
     text-wrap: balance;
@@ -1020,13 +1020,13 @@
 
   .details .meta,
   .details .facts {
-    font-size: 2.4vh;
+    font-size: calc(2.4vh * var(--text-scale));
     color: var(--ink-muted);
   }
 
   .details .summary {
     margin-top: 1.4vh;
-    font-size: 2.7vh;
+    font-size: calc(2.7vh * var(--text-scale));
     line-height: 1.5;
     color: #dde1ea;
     display: -webkit-box;
@@ -1056,7 +1056,7 @@
   .details :global(.hints) {
     margin: 3vh 0 0;
     justify-content: flex-start;
-    font-size: 2.4vh;
+    font-size: calc(2.4vh * var(--text-scale));
     opacity: 0.9;
   }
 

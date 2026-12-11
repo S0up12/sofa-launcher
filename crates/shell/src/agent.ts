@@ -47,6 +47,7 @@ export type Settings = {
     /** Layouts the layout button skips (see `layoutsOn`). */
     hidden_layouts: Layout[];
     hints: "top" | "bottom" | "hidden";
+    text_size: "normal" | "large" | "larger";
     clock: "off" | "h24" | "h12";
     wordmark: "both" | "icon" | "text";
     game_count: boolean;
@@ -128,6 +129,7 @@ export const DEFAULT_SETTINGS: Settings = {
     default_layout: "coverflow",
     hidden_layouts: [],
     hints: "bottom",
+    text_size: "normal",
     clock: "h24",
     wordmark: "both",
     game_count: true,

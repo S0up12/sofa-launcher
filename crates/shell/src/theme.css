@@ -16,11 +16,15 @@
 
   /* Type */
   --font: "Manrope Variable", system-ui, sans-serif;
-  --text-xs: 1.8vh;
-  --text-s: 2.2vh;
-  --text-m: 2.6vh;
-  --text-l: 3.5vh;
-  --text-xl: 5vh;
+  /* Settings > Text size: every font size below and in the components is times this. */
+  --text-scale: 1;
+  /* Large type is already easy to read: it grows half as much, so menus still fit. */
+  --text-scale-big: calc(1 + (var(--text-scale) - 1) / 2);
+  --text-xs: calc(1.8vh * var(--text-scale));
+  --text-s: calc(2.2vh * var(--text-scale));
+  --text-m: calc(2.6vh * var(--text-scale));
+  --text-l: calc(3.5vh * var(--text-scale-big));
+  --text-xl: calc(5vh * var(--text-scale-big));
 
   /* Shape */
   --radius-s: 0.6vh;
@@ -37,6 +41,8 @@
   box-sizing: border-box;
   display: grid;
   grid-template-columns: 22vw minmax(0, 62vw);
+  /* One row, the screen's height: a tall rail never pushes the page off the screen. */
+  grid-template-rows: minmax(0, 1fr);
   column-gap: 6vw;
   padding: 16vh 6vw 5vh;
   background:
@@ -173,11 +179,12 @@
 /* Under the page: about the focused item, in its own strip so nothing overlaps. */
 .menu-note {
   min-height: 7vh;
-  max-width: 60ch;
+  /* Clear of the button hints bottom right (they grow with the text too). */
+  max-width: min(60ch, 100% - 26vh * var(--text-scale));
   margin: 1.5vh 1.6vw 0;
   padding-top: 1.5vh;
   border-top: 0.15vh solid var(--line);
-  font-size: 2.4vh;
+  font-size: calc(2.4vh * var(--text-scale));
   line-height: 1.4;
   color: var(--ink-muted);
 }
@@ -188,7 +195,7 @@
   align-items: center;
   gap: 1.6vw;
   margin: 1vh 0 0;
-  font-size: 2.4vh;
+  font-size: calc(2.4vh * var(--text-scale));
   opacity: 0.75;
 }
 

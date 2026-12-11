@@ -352,6 +352,16 @@
       title: "Screen",
       rows: [
         {
+          label: "Text size",
+          path: "/ui/text_size",
+          choices: [
+            { value: "normal", label: "Normal" },
+            { value: "large", label: "Large" },
+            { value: "larger", label: "Larger" },
+          ],
+          note: "All of sofa's text; the art on the cases stays as it is",
+        },
+        {
           label: "Button hints",
           path: "/ui/hints",
           choices: [

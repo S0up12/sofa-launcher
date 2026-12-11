@@ -316,6 +316,11 @@
     fades: !osStill && settings.ui.fades,
     trailers: !osStill && settings.ui.trailers,
   });
+  // Settings > Text size scales every font size (theme.css).
+  $effect(() => {
+    const scale = { normal: 1, large: 1.15, larger: 1.3 }[settings.ui.text_size] ?? 1;
+    document.documentElement.style.setProperty("--text-scale", String(scale));
+  });
   /** Search (RT): `query` filters the carousel; the letter board is up while `typing`. */
   let query = $state("");
   let typing = $state(false);
@@ -2547,7 +2552,7 @@
   /* Takes the free space, so the buttons end up on the right. */
   .count {
     flex: 1;
-    font-size: 2.4vh;
+    font-size: calc(2.4vh * var(--text-scale));
     opacity: 0.85;
     white-space: nowrap;
   }
@@ -2562,7 +2567,7 @@
     flex-wrap: wrap;
     justify-content: flex-end;
     gap: 1vh 1.6vw;
-    font-size: 2vh;
+    font-size: calc(2vh * var(--text-scale));
     opacity: 0.75;
   }
 
@@ -2625,7 +2630,7 @@
     background: var(--focus);
     color: var(--stage);
     box-shadow: 0 0.2vh 0.6vh rgb(0 0 0 / 0.55);
-    font-size: 1.6vh;
+    font-size: calc(1.6vh * var(--text-scale));
     font-weight: 700;
     line-height: 1;
     pointer-events: none;
@@ -2692,7 +2697,7 @@
     background: none;
     color: var(--ink);
     font: inherit;
-    font-size: 2.6vh;
+    font-size: calc(2.6vh * var(--text-scale));
     font-weight: 600;
     cursor: pointer;
     transition: color 120ms;
@@ -2767,7 +2772,7 @@
     align-items: center;
     gap: 1.6vw;
     margin: 0;
-    font-size: 2vh;
+    font-size: calc(2vh * var(--text-scale));
     opacity: 0.7;
   }
 
@@ -2821,7 +2826,7 @@
   }
 
   header .busy {
-    font-size: 2.4vh;
+    font-size: calc(2.4vh * var(--text-scale));
     opacity: 0.85;
   }
 
@@ -2855,7 +2860,7 @@
 
   footer .hints {
     justify-content: center;
-    font-size: 2.4vh;
+    font-size: calc(2.4vh * var(--text-scale));
   }
 
   kbd {
@@ -2888,7 +2893,7 @@
     left: 50%;
     top: 50%;
     translate: -50% -50%;
-    font-size: 3.5vh;
+    font-size: calc(3.5vh * var(--text-scale-big));
     font-variant-numeric: tabular-nums;
   }
 
@@ -2948,7 +2953,7 @@
     display: grid;
     place-items: center;
     margin: 0;
-    font-size: 3vh;
+    font-size: calc(3vh * var(--text-scale));
     opacity: 0.7;
     text-align: center;
   }
@@ -2985,7 +2990,7 @@
     all: unset;
     padding: 1.4vh 1.2vw;
     border-radius: 1vh;
-    font-size: 2.6vh;
+    font-size: calc(2.6vh * var(--text-scale));
     cursor: pointer;
   }
 
@@ -3027,7 +3032,7 @@
     padding: 1.2vh 1.4vh;
     border-radius: 1vh;
     background: var(--stage);
-    font-size: 2.6vh;
+    font-size: calc(2.6vh * var(--text-scale));
   }
 
   .caret {
@@ -3052,13 +3057,13 @@
     place-items: center;
     border-radius: 1vh;
     background: rgb(255 255 255 / 0.06);
-    font-size: 2.2vh;
+    font-size: calc(2.2vh * var(--text-scale));
     font-weight: 600;
     cursor: pointer;
   }
 
   .key.word {
-    font-size: 1.8vh;
+    font-size: calc(1.8vh * var(--text-scale));
   }
 
   .key.focused {
@@ -3391,7 +3396,7 @@
     display: grid;
     grid-template-columns: 11vw 1fr;
     align-items: center;
-    font-size: 2.2vh;
+    font-size: calc(2.2vh * var(--text-scale));
     color: rgb(245 247 255 / 0.6);
   }
 
@@ -3434,7 +3439,7 @@
     display: grid;
     place-items: center;
     margin: 0;
-    font-size: 2.6vh;
+    font-size: calc(2.6vh * var(--text-scale));
     opacity: 0.75;
   }
 

@@ -314,7 +314,7 @@
   .text {
     max-width: 60ch;
     margin: 0 0 1vh;
-    font-size: 2.4vh;
+    font-size: calc(2.4vh * var(--text-scale));
     line-height: 1.5;
     color: var(--ink-muted);
   }
@@ -325,7 +325,7 @@
     gap: 0.8em;
     max-width: 60ch;
     margin: 1vh 0 0;
-    font-size: 2.4vh;
+    font-size: calc(2.4vh * var(--text-scale));
     line-height: 1.5;
     color: var(--ink);
   }

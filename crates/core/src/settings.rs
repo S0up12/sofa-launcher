@@ -188,6 +188,16 @@ pub enum HintBar {
     Hidden,
 }
 
+/// How large the launcher's text is (the case art keeps its own).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextSize {
+    #[default]
+    Normal,
+    Large,
+    Larger,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Clock {
@@ -271,6 +281,7 @@ pub struct UiSettings {
     pub hidden_layouts: Vec<CaseLayout>,
     /// Where the button hints sit.
     pub hints: HintBar,
+    pub text_size: TextSize,
     pub clock: Clock,
     pub wordmark: Wordmark,
     /// "12 games" next to the title.
@@ -375,6 +386,7 @@ impl Default for UiSettings {
             default_layout: CaseLayout::Coverflow,
             hidden_layouts: Vec::new(),
             hints: HintBar::Bottom,
+            text_size: TextSize::Normal,
             clock: Clock::H24,
             wordmark: Wordmark::Both,
             game_count: true,
