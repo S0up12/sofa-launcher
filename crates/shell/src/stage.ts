@@ -478,7 +478,11 @@ export class Stage {
     private onBroken: (path: string) => void,
     private onDisc: (out: boolean) => void = () => {},
   ) {
-    this.renderer = new THREE.WebGLRenderer({ canvas: el, antialias: true, alpha: true });
+    // MSAA's buffers grow with the screen: on 4K they hold ~350 MB of GPU memory, without
+    // ~130 MB, and at that pixel density the edges look the same. So only up to 1440p.
+    // ponytail: decided once, from the screen sofa starts on (the renderer is made once).
+    const px = screen.width * screen.height * Math.min(devicePixelRatio, 2) ** 2;
+    this.renderer = new THREE.WebGLRenderer({ canvas: el, antialias: px <= 2560 * 1440, alpha: true });
     this.renderer.setClearColor(0x000000, 0);
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
