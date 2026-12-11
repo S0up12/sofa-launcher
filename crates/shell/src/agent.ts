@@ -48,6 +48,7 @@ export type Settings = {
     hidden_layouts: Layout[];
     hints: "top" | "bottom" | "hidden";
     text_size: "normal" | "large" | "larger";
+    contrast: boolean;
     clock: "off" | "h24" | "h12";
     wordmark: "both" | "icon" | "text";
     game_count: boolean;
@@ -130,6 +131,7 @@ export const DEFAULT_SETTINGS: Settings = {
     hidden_layouts: [],
     hints: "bottom",
     text_size: "normal",
+    contrast: false,
     clock: "h24",
     wordmark: "both",
     game_count: true,

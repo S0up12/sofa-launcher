@@ -321,6 +321,11 @@
     const scale = { normal: 1, large: 1.15, larger: 1.3 }[settings.ui.text_size] ?? 1;
     document.documentElement.style.setProperty("--text-scale", String(scale));
   });
+  // Settings > High contrast, or Windows asking for more (theme.css, `.contrast`).
+  const osContrast = matchMedia("(prefers-contrast: more)").matches;
+  $effect(() => {
+    document.documentElement.classList.toggle("contrast", osContrast || settings.ui.contrast);
+  });
   /** Search (RT): `query` filters the carousel; the letter board is up while `typing`. */
   let query = $state("");
   let typing = $state(false);

@@ -282,6 +282,9 @@ pub struct UiSettings {
     /// Where the button hints sit.
     pub hints: HintBar,
     pub text_size: TextSize,
+    /// Full-bright text, firmer lines and a thicker focus frame (Windows' "more contrast"
+    /// turns it on as well).
+    pub contrast: bool,
     pub clock: Clock,
     pub wordmark: Wordmark,
     /// "12 games" next to the title.
@@ -387,6 +390,7 @@ impl Default for UiSettings {
             hidden_layouts: Vec::new(),
             hints: HintBar::Bottom,
             text_size: TextSize::Normal,
+            contrast: false,
             clock: Clock::H24,
             wordmark: Wordmark::Both,
             game_count: true,

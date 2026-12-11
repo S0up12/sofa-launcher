@@ -362,6 +362,12 @@
           note: "All of sofa's text; the art on the cases stays as it is",
         },
         {
+          label: "High contrast",
+          path: "/ui/contrast",
+          choices: ON_OFF,
+          note: "Full-bright text, firmer lines and a thicker focus frame. On by itself when Windows asks for more contrast",
+        },
+        {
           label: "Button hints",
           path: "/ui/hints",
           choices: [

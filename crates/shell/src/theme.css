@@ -238,3 +238,20 @@
     animation: none;
   }
 }
+
+/* --- Settings > High contrast (or Windows asking for more): no half-bright text, firmer
+   lines, a thicker focus frame. Over the components' own rules. ------------- */
+:root.contrast {
+  --ink-muted: var(--ink);
+  --line: rgb(255 255 255 / 0.3);
+  --line-strong: rgb(255 255 255 / 0.5);
+}
+:root.contrast :is(.menu-tab, .menu-group, .dim, .notice, .titlebar button, .count) {
+  opacity: 1;
+}
+:root.contrast .slider {
+  color: var(--ink);
+}
+:root.contrast :is(.menu-row.focused, .search.focused) {
+  outline-width: 0.6vh;
+}
