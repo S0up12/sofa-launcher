@@ -360,7 +360,6 @@ type Case = {
   mirrorTilt: THREE.Group;
   ghost: Hinge;
   glow: THREE.Mesh;
-  front: HTMLCanvasElement;
   spineCanvas: HTMLCanvasElement;
   glowCanvas: HTMLCanvasElement;
   textures: THREE.CanvasTexture[];
@@ -432,6 +431,10 @@ export class Stage {
   private discMats: THREE.MeshBasicMaterial[];
   private discTex: THREE.CanvasTexture;
   private discCanvas = canvas(768, 768);
+  /** Every case's front is drawn here and goes to the GPU at once: only its texture stays, not
+   *  a 2.7 MB canvas per case. `frontOf` says whose front it holds now (for the backlight). */
+  private front = canvas(FW, FH);
+  private frontOf?: Case;
   private discOn?: string;
   /** The disc goes back in quickly (see `hurry`). */
   private rush = false;
@@ -546,6 +549,9 @@ export class Stage {
 
     this.resized.observe(el);
     this.resized.observe(floor);
+    // A lost GPU context comes back with every front read again from the one shared canvas:
+    // paint them all anew.
+    el.addEventListener("webglcontextrestored", this.repaintAll);
     addEventListener("resize", this.wake);
     document.addEventListener("visibilitychange", this.wake);
     window.addEventListener("focus", this.wake);
@@ -683,6 +689,7 @@ export class Stage {
     cancelAnimationFrame(this.raf);
     clearTimeout(this.nap);
     this.resized.disconnect();
+    this.el.removeEventListener("webglcontextrestored", this.repaintAll);
     removeEventListener("resize", this.wake);
     document.removeEventListener("visibilitychange", this.wake);
     window.removeEventListener("focus", this.wake);
@@ -773,10 +780,9 @@ export class Stage {
       this.cases.set(key, reused);
       return reused;
     }
-    const front = canvas(FW, FH);
     const spineCanvas = canvas(Math.round(SPW * U), FH);
     const glowCanvas = canvas(Math.round((W + 2 * GLOW_PAD) * GLOW_PX), Math.round((H + 2 * GLOW_PAD) * GLOW_PX));
-    const [frontTex, spineTex, glowTex] = [front, spineCanvas, glowCanvas].map((cv) => this.texture(cv));
+    const [frontTex, spineTex, glowTex] = [this.front, spineCanvas, glowCanvas].map((cv) => this.texture(cv));
 
     const std = (o: THREE.MeshStandardMaterialParameters = {}) =>
       new THREE.MeshStandardMaterial({ envMap: this.env, transparent: true, ...o });
@@ -851,7 +857,6 @@ export class Stage {
       mirrorTilt,
       ghost: ghostH,
       glow,
-      front,
       spineCanvas,
       glowCanvas,
       textures: [frontTex, spineTex, glowTex],
@@ -951,6 +956,10 @@ export class Stage {
     if (!loading) this.queue(c);
   }
 
+  private repaintAll = () => {
+    for (const c of this.cases.values()) this.queue(c);
+  };
+
   private queue(c: Case) {
     this.toPaint.add(c);
     this.wake();
@@ -972,7 +981,8 @@ export class Stage {
   private paint(c: Case) {
     const look = c.look!;
     const img = c.img?.complete && c.img.naturalWidth ? c.img : undefined;
-    drawFront(c.front, look, img);
+    drawFront(this.front, look, img);
+    this.frontOf = c;
     drawSpine(c.spineCanvas, look);
     // To the GPU now: left to the first frame that shows them, a row painted while out of
     // sight would go up all at once.
@@ -997,7 +1007,12 @@ export class Stage {
     g.clearRect(0, 0, c.glowCanvas.width, c.glowCanvas.height);
     g.filter = `blur(${5 * GLOW_PX}px) saturate(1.8) brightness(1.25)`;
     const pad = GLOW_PAD * GLOW_PX;
-    g.drawImage(c.front, ART.x, ART.y, ART.w, ART.h, pad, pad, W * GLOW_PX, H * GLOW_PX);
+    // Its front, if the shared canvas holds another's by now.
+    if (this.frontOf !== c) {
+      drawFront(this.front, c.look!, c.img?.complete && c.img.naturalWidth ? c.img : undefined);
+      this.frontOf = c;
+    }
+    g.drawImage(this.front, ART.x, ART.y, ART.w, ART.h, pad, pad, W * GLOW_PX, H * GLOW_PX);
     this.upload(c.textures[2]);
     c.lit = c.printed;
   }
