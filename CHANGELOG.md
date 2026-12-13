@@ -1,5 +1,29 @@
 # Changelog
 
+## v0.4.0 - 2026-12-13
+
+### Features
+- **site:** Add privacy, security and legal pages
+- **site:** Prerender the home page and add JSON-LD
+- **site:** Tighten headers and add security.txt
+- **agent:** Give listed games their own exe's icon as a fallback
+- **input:** Use the controller mouse in Steam's overlay
+- **agent:** Turn other launchers' overlays off, by choice
+- **shell:** Open the Desktop layout in a window
+- **shell:** Let the details' trailer play its sound
+- **agent:** Show a Steam game's achievements in its details
+- **agent:** Describe games that are not on Steam from their own store
+- **shell:** Add a text size setting
+- **shell:** Add a high contrast setting
+
+### Fixes
+- **shell:** Close the details of a game that leaves the view
+- **shell:** Stop mouse hover, tilt and search focus from lingering
+- **site:** Allow netlify's required badge script in the csp
+
+### Performance
+- **shell:** Turn off the stage's MSAA above 1440p
+- **shell:** Draw case fronts on one shared canvas
 ## v0.3.0 - 2026-12-07
 
 ### Features
