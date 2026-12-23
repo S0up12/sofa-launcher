@@ -15,7 +15,7 @@ pub const VK_LEFT: u16 = 0x25;
 pub const VK_RIGHT: u16 = 0x27;
 
 /// What the keyboard wants done after an input.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum KeyOut {
     /// Type this character (sent as a Unicode keystroke).
     Text(char),

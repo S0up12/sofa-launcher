@@ -101,6 +101,22 @@ impl Supervisor {
         true
     }
 
+    /// Whether the keyboard helper should run: while a user is signed in and not locked, so
+    /// exactly when the PIN pad should not.
+    pub fn desired_keyboard(&self, console: Console) -> Want {
+        match (self.desired(console), console) {
+            (
+                Want::NoHelper,
+                Console {
+                    session: Some(session),
+                    info: Some(_),
+                },
+            ) => Want::Helper(session),
+            (Want::Unknown, _) => Want::Unknown,
+            _ => Want::NoHelper,
+        }
+    }
+
     /// Whether a helper should run, and in which session.
     pub fn desired(&self, console: Console) -> Want {
         let Some(session) = console.session else {
@@ -201,6 +217,44 @@ mod tests {
             session: Some(session),
             info: None,
         }
+    }
+
+    #[test]
+    fn the_keyboard_runs_on_the_unlocked_desktop_only() {
+        let console = |user_signed_in, locked| Console {
+            session: Some(1),
+            info: Some(SessionInfo {
+                user_signed_in,
+                locked,
+            }),
+        };
+        let mut s = Supervisor::default();
+        assert_eq!(
+            s.desired_keyboard(console(true, Some(false))),
+            Want::Helper(1)
+        );
+        assert_eq!(
+            s.desired_keyboard(console(true, Some(true))),
+            Want::NoHelper
+        );
+        // The logon screen: nobody's desktop.
+        assert_eq!(s.desired_keyboard(console(false, None)), Want::NoHelper);
+        // Locking stops it at once, before Windows' own flag follows.
+        s.on_event(SessionEvent::Lock(1));
+        assert_eq!(
+            s.desired_keyboard(console(true, Some(false))),
+            Want::NoHelper
+        );
+        let nobody = Console {
+            session: None,
+            info: None,
+        };
+        assert_eq!(s.desired_keyboard(nobody), Want::NoHelper);
+        let unknown = Console {
+            session: Some(2),
+            info: None,
+        };
+        assert_eq!(s.desired_keyboard(unknown), Want::Unknown);
     }
 
     #[test]

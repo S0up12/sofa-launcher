@@ -7,8 +7,6 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::SyncSender;
 
 use sofa_core::settings::PadStyle;
@@ -45,7 +43,6 @@ use crate::msg::{
 };
 use crate::paint::{self, View};
 use crate::state::{KeyOut, OskState};
-use crate::typing;
 
 const CLASS_NAME: PCWSTR = w!("sofa-osk");
 /// `WM_MOUSELEAVE` (lives in `Win32_UI_Controls`, not worth a feature for one constant).
@@ -53,6 +50,9 @@ const WM_MOUSELEAVE: u32 = 0x02A3;
 /// Timer that clears the pressed-key flash.
 const TIMER_PRESS: usize = 1;
 const PRESS_FLASH_MS: u32 = 120;
+
+/// Does the typing.
+pub(crate) type TypeKeys = dyn Fn(&[KeyOut]) + Send;
 
 /// UI-thread state.
 struct Ui {
@@ -62,8 +62,9 @@ struct Ui {
     metrics: Metrics,
     /// The text field to stay clear of.
     field: Option<(i32, i32)>,
-    visible: Arc<AtomicBool>,
+    visible: bool,
     on_visibility: Rc<dyn Fn(bool) + Send>,
+    type_keys: Rc<TypeKeys>,
     hover: Option<Focus>,
     pressed: Option<Focus>,
     /// Last interaction came from the gamepad: draw the focus highlight.
@@ -90,7 +91,7 @@ fn with_ui<R>(f: impl FnOnce(&mut Ui) -> R) -> Option<R> {
 /// UI thread entry point: creates the window, reports it through `ready`, pumps messages.
 pub(crate) fn run(
     on_visibility: Box<dyn Fn(bool) + Send>,
-    visible: Arc<AtomicBool>,
+    type_keys: Box<TypeKeys>,
     ready: SyncSender<Result<isize, OskError>>,
 ) {
     // Per-monitor-v2 for this thread only, whatever the process default is: window
@@ -125,8 +126,9 @@ pub(crate) fn run(
             field: None,
             state,
             metrics,
-            visible,
+            visible: false,
             on_visibility: Rc::from(on_visibility),
+            type_keys: Rc::from(type_keys),
             hover: None,
             pressed: None,
             gamepad: true,
@@ -260,7 +262,7 @@ fn show(hwnd: HWND) {
             ui.state.width_units(),
             ui.state.row_count(),
         );
-        let was = ui.visible.swap(true, Ordering::SeqCst);
+        let was = std::mem::replace(&mut ui.visible, true);
         if !was {
             ui.hover = None;
             ui.pressed = None;
@@ -297,11 +299,9 @@ fn show(hwnd: HWND) {
 
 /// Hides the window. Fires `on_visibility(false)` if it was visible.
 fn hide(hwnd: HWND) {
-    let Some(Some(cb)) = with_ui(|ui| {
-        ui.visible
-            .swap(false, Ordering::SeqCst)
-            .then(|| ui.on_visibility.clone())
-    }) else {
+    let Some(Some(cb)) =
+        with_ui(|ui| std::mem::take(&mut ui.visible).then(|| ui.on_visibility.clone()))
+    else {
         return;
     };
     // SAFETY: our window and timer.
@@ -314,7 +314,7 @@ fn hide(hwnd: HWND) {
 }
 
 fn toggle(hwnd: HWND) {
-    match with_ui(|ui| ui.visible.load(Ordering::SeqCst)) {
+    match with_ui(|ui| ui.visible) {
         Some(true) => hide(hwnd),
         Some(false) => {
             with_ui(|ui| ui.field = None);
@@ -333,7 +333,9 @@ fn deliver(hwnd: HWND, outs: Vec<KeyOut>, flash: bool) {
             SetTimer(Some(hwnd), TIMER_PRESS, PRESS_FLASH_MS, None);
         }
     }
-    typing::send(&outs);
+    if let Some(type_keys) = with_ui(|ui| ui.type_keys.clone()) {
+        type_keys(&outs);
+    }
     if outs.contains(&KeyOut::Close) {
         hide(hwnd);
     }
@@ -342,7 +344,7 @@ fn deliver(hwnd: HWND, outs: Vec<KeyOut>, flash: bool) {
 /// Gamepad input. Ignored while hidden so nothing is typed blind.
 fn on_input(hwnd: HWND, input: OskInput) {
     let Some(Some(outs)) = with_ui(|ui| {
-        if !ui.visible.load(Ordering::SeqCst) {
+        if !ui.visible {
             return None;
         }
         ui.gamepad = true;
@@ -428,12 +430,8 @@ fn on_timer(hwnd: HWND) {
 }
 
 fn on_destroy() {
-    let cb = with_ui(|ui| {
-        ui.visible
-            .swap(false, Ordering::SeqCst)
-            .then(|| ui.on_visibility.clone())
-    })
-    .flatten();
+    let cb =
+        with_ui(|ui| std::mem::take(&mut ui.visible).then(|| ui.on_visibility.clone())).flatten();
     if let Some(cb) = cb {
         cb(false);
     }
@@ -487,7 +485,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         // We size ourselves for the target monitor on every show, so ignore the suggestion.
         WM_DPICHANGED => LRESULT(0),
         WM_DISPLAYCHANGE => {
-            if with_ui(|ui| ui.visible.load(Ordering::SeqCst)) == Some(true) {
+            if with_ui(|ui| ui.visible) == Some(true) {
                 show(hwnd);
             }
             LRESULT(0)

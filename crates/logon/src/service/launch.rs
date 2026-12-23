@@ -1,4 +1,12 @@
-//! Launch the pinpad helper on the secure desktop of a session (thin Win32 layer).
+//! Launch the helpers in a session (thin Win32 layer): the PIN pad on the secure desktop, and
+//! the on-screen keyboard on the user's desktop.
+//!
+//! The keyboard ([`Kind::Keyboard`]) takes the same steps with another token: the signed-in
+//! user's, without privileges, with UIAccess (so the keyboard is above the Start menu) and at
+//! an integrity level just above the user's other programs, as Windows itself gives a
+//! UIAccess program, so those cannot tamper with it. It only draws: the user's own agent types.
+//!
+//! The PIN pad:
 //!
 //! Call sequence (service runs as LocalSystem in session 0):
 //! 1. `OpenProcessToken(GetCurrentProcess(), TOKEN_DUPLICATE | TOKEN_QUERY | ..)`
@@ -33,9 +41,11 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 use windows::Win32::Foundation::HANDLE;
-use windows::Win32::Security::{SetTokenInformation, TokenSessionId, TokenUIAccess};
+use windows::Win32::Security::{
+    SetTokenInformation, TOKEN_INFORMATION_CLASS, TokenSessionId, TokenUIAccess,
+};
 use windows::Win32::System::Threading::{GetProcessId, TerminateProcess, WaitForSingleObject};
-use windows::core::Owned;
+use windows::core::{Owned, PCWSTR, w};
 
 use super::sandbox::{self, Launch};
 use crate::logln;
@@ -67,42 +77,71 @@ impl Helper {
     }
 }
 
-/// Command line for the helper: `"<exe>" pinpad`.
-pub fn helper_command_line(exe: &Path) -> String {
-    format!("\"{}\" pinpad", exe.display())
+/// Which helper.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    PinPad,
+    Keyboard,
 }
 
-/// Start the helper in `session` on the secure desktop. Tries a UIAccess token first and
-/// falls back to a plain one if process creation with it fails.
-pub fn spawn(exe: &Path, session: u32) -> Result<Helper> {
-    match spawn_with(exe, session, true) {
-        Ok(h) => Ok(h),
-        Err(e) => {
-            logln!("start with UIAccess failed ({e:#}); retrying without");
-            spawn_with(exe, session, false)
+impl Kind {
+    fn subcommand(self) -> &'static str {
+        match self {
+            Self::PinPad => "pinpad",
+            Self::Keyboard => "keyboard",
+        }
+    }
+
+    fn desktop(self) -> &'static str {
+        match self {
+            Self::PinPad => SECURE_DESKTOP,
+            Self::Keyboard => "winsta0\\default",
         }
     }
 }
 
-fn spawn_with(exe: &Path, session: u32, ui_access: bool) -> Result<Helper> {
-    let token = helper_token(session, ui_access)?;
+/// Command line for the helper: `"<exe>" pinpad`.
+pub fn helper_command_line(exe: &Path, kind: Kind) -> String {
+    format!("\"{}\" {}", exe.display(), kind.subcommand())
+}
+
+/// Start a helper in `session`. The PIN pad falls back to a token without UIAccess if process
+/// creation fails with it; a keyboard without it is of no use (the agent has its own).
+pub fn spawn(exe: &Path, session: u32, kind: Kind) -> Result<Helper> {
+    match spawn_with(exe, session, kind, true) {
+        Err(e) if kind == Kind::PinPad => {
+            logln!("start with UIAccess failed ({e:#}); retrying without");
+            spawn_with(exe, session, kind, false)
+        }
+        result => result,
+    }
+}
+
+fn spawn_with(exe: &Path, session: u32, kind: Kind, ui_access: bool) -> Result<Helper> {
+    let token = match kind {
+        Kind::PinPad => pinpad_token(session)?,
+        Kind::Keyboard => keyboard_token(session)?,
+    };
+    if ui_access {
+        set_flag(&token, TokenUIAccess, 1).context("SetTokenInformation(TokenUIAccess)")?;
+    }
     let job = sandbox::job(&sandbox::single_process_limits())?;
+    let desktop = kind.desktop();
+    let label = kind.subcommand();
     let process = sandbox::launch(
         &token,
         &job,
         &Launch {
             exe,
-            command_line: helper_command_line(exe),
-            desktop: Some(SECURE_DESKTOP),
+            command_line: helper_command_line(exe, kind),
+            desktop: Some(desktop),
             std: None,
-            label: "helper",
+            label,
         },
     )?;
     // SAFETY: valid process handle.
     let pid = unsafe { GetProcessId(*process) };
-    logln!(
-        "helper started pid={pid} session={session} desktop={SECURE_DESKTOP} uiaccess={ui_access}"
-    );
+    logln!("{label} started pid={pid} session={session} desktop={desktop} uiaccess={ui_access}");
     Ok(Helper {
         session,
         process,
@@ -110,35 +149,37 @@ fn spawn_with(exe: &Path, session: u32, ui_access: bool) -> Result<Helper> {
     })
 }
 
-/// Restricted SYSTEM primary token bound to `session`, optionally with the UIAccess flag
-/// (higher z-order band).
-fn helper_token(session: u32, ui_access: bool) -> Result<Owned<HANDLE>> {
-    let dup = sandbox::restricted_primary_token()?;
+/// Restricted SYSTEM primary token bound to `session`.
+fn pinpad_token(session: u32) -> Result<Owned<HANDLE>> {
+    let token = sandbox::restricted_primary_token()?;
+    set_flag(&token, TokenSessionId, session).context("SetTokenInformation(TokenSessionId)")?;
+    Ok(token)
+}
+
+/// Restricted token of the user signed in to `session` (already bound to it).
+fn keyboard_token(session: u32) -> Result<Owned<HANDLE>> {
+    let token = sandbox::restricted_user_token(session)?;
+    super::tvspawn::set_integrity_sid(*token, KEYBOARD_INTEGRITY)?;
+    Ok(token)
+}
+
+/// Medium integrity + 0x10.
+const KEYBOARD_INTEGRITY: PCWSTR = w!("S-1-16-8208");
+
+fn set_flag(
+    token: &Owned<HANDLE>,
+    class: TOKEN_INFORMATION_CLASS,
+    value: u32,
+) -> windows::core::Result<()> {
     // SAFETY: u32 in, size matches.
     unsafe {
         SetTokenInformation(
-            *dup,
-            TokenSessionId,
-            (&session as *const u32).cast(),
+            **token,
+            class,
+            (&value as *const u32).cast(),
             size_of::<u32>() as u32,
         )
     }
-    .context("SetTokenInformation(TokenSessionId)")?;
-
-    if ui_access {
-        let flag: u32 = 1;
-        // SAFETY: u32 in, size matches.
-        unsafe {
-            SetTokenInformation(
-                *dup,
-                TokenUIAccess,
-                (&flag as *const u32).cast(),
-                size_of::<u32>() as u32,
-            )
-        }
-        .context("SetTokenInformation(TokenUIAccess)")?;
-    }
-    Ok(dup)
 }
 
 #[cfg(test)]
@@ -147,7 +188,9 @@ mod tests {
 
     #[test]
     fn command_line_is_quoted() {
-        let cmd = helper_command_line(Path::new(r"C:\Program Files\sofa\sofa-logon.exe"));
+        let exe = Path::new(r"C:\Program Files\sofa\sofa-logon.exe");
+        let cmd = helper_command_line(exe, Kind::PinPad);
         assert_eq!(cmd, r#""C:\Program Files\sofa\sofa-logon.exe" pinpad"#);
+        assert!(helper_command_line(exe, Kind::Keyboard).ends_with(r#"" keyboard"#));
     }
 }

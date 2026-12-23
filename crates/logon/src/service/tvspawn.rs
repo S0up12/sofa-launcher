@@ -25,8 +25,9 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use windows::Win32::Foundation::{
-    HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation, WAIT_OBJECT_0,
+    HANDLE, HANDLE_FLAG_INHERIT, HLOCAL, LocalFree, SetHandleInformation, WAIT_OBJECT_0,
 };
+use windows::Win32::Security::Authorization::ConvertStringSidToSidW;
 use windows::Win32::Security::{
     CreateWellKnownSid, GetLengthSid, PSID, SID_AND_ATTRIBUTES, SetTokenInformation,
     TOKEN_MANDATORY_LABEL, TokenIntegrityLevel, WELL_KNOWN_SID_TYPE, WinLowLabelSid,
@@ -35,7 +36,7 @@ use windows::Win32::System::JobObjects::{JOB_OBJECT_LIMIT_PROCESS_MEMORY, Termin
 use windows::Win32::System::Pipes::CreatePipe;
 use windows::Win32::System::SystemServices::SE_GROUP_INTEGRITY;
 use windows::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
-use windows::core::Owned;
+use windows::core::{Owned, PCWSTR};
 
 use super::sandbox::{self, Launch, StdHandles};
 use crate::tv_wire::{self, exit};
@@ -229,13 +230,30 @@ pub fn set_integrity(token: HANDLE, level: WELL_KNOWN_SID_TYPE) -> Result<()> {
     // SAFETY: writable buffer of `len` bytes.
     unsafe { CreateWellKnownSid(level, None, Some(sid), &mut len) }
         .context("CreateWellKnownSid(integrity label)")?;
+    write_integrity(token, sid)
+}
+
+/// [`set_integrity`] for a level without a well-known name (`S-1-16-..`). Raising needs the
+/// service's own privileges.
+pub fn set_integrity_sid(token: HANDLE, level: PCWSTR) -> Result<()> {
+    let mut sid = PSID::default();
+    // SAFETY: a NUL-terminated constant and an out pointer; freed below.
+    unsafe { ConvertStringSidToSidW(level, &mut sid) }.context("ConvertStringSidToSidW")?;
+    let result = write_integrity(token, sid);
+    // SAFETY: allocated by ConvertStringSidToSidW, as documented.
+    unsafe { LocalFree(Some(HLOCAL(sid.0))) };
+    result
+}
+
+/// `sid` must be a valid SID.
+fn write_integrity(token: HANDLE, sid: PSID) -> Result<()> {
     let label = TOKEN_MANDATORY_LABEL {
         Label: SID_AND_ATTRIBUTES {
             Sid: sid,
             Attributes: SE_GROUP_INTEGRITY as u32,
         },
     };
-    // SAFETY: valid SID in `sid_buf`, which outlives the call.
+    // SAFETY: the caller passes a valid SID, which outlives the call.
     let size = size_of::<TOKEN_MANDATORY_LABEL>() as u32 + unsafe { GetLengthSid(sid) };
     // SAFETY: TOKEN_MANDATORY_LABEL followed by its SID; size as documented.
     unsafe {
@@ -255,6 +273,17 @@ mod tests {
     use windows::Win32::Security::{
         EqualSid, GetTokenInformation, WinMediumLabelSid, WinSystemLabelSid,
     };
+
+    /// The keyboard helper's level lies between the user's programs and elevated ones.
+    #[test]
+    fn a_level_without_a_name_can_be_set() {
+        use windows::core::w;
+        let token = sandbox::restricted_primary_token().unwrap();
+        // Low, by its number (a test may only lower the level).
+        set_integrity_sid(*token, w!("S-1-16-4096")).unwrap();
+        assert!(integrity_is(*token, WinLowLabelSid));
+        assert!(set_integrity_sid(*token, w!("nonsense")).is_err());
+    }
 
     fn integrity_is(token: HANDLE, level: WELL_KNOWN_SID_TYPE) -> bool {
         let mut buf = vec![0u64; 16];

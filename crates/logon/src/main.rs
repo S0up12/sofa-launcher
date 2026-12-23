@@ -11,6 +11,8 @@
 //!   `tv-on` child, never in the service process.
 //! - `pinpad`: the helper (SYSTEM, secure desktop, spawned only by the service).
 //! - `pinpad --preview`: same UI on the current desktop; prints instead of typing.
+//! - `keyboard` (hidden, not in USAGE): the window of the agent's on-screen keyboard, as the
+//!   signed-in user with UIAccess, so it is above the Start menu. Draws only; the agent types.
 //! - `tv-on` (hidden, not in USAGE): sandboxed child the service starts to switch the TV on
 //!   (restricted SYSTEM token at Low integrity, one-process job, config over a stdin pipe).
 //!   Refuses to run unless started by the service. See [`tvchild`].
@@ -51,6 +53,8 @@ enum Command {
     Pinpad {
         preview: bool,
     },
+    /// Hidden: the on-screen keyboard's window (started by the service only).
+    Keyboard,
     /// Hidden: sandboxed TV-on child (started by the service only).
     TvOn,
     Autologon(autologon::Action),
@@ -73,6 +77,7 @@ fn parse(args: &[String]) -> Result<Command, String> {
         ["pinpad"] => Ok(Command::Pinpad { preview: false }),
         ["pinpad", "--preview"] => Ok(Command::Pinpad { preview: true }),
         ["tv-on"] => Ok(Command::TvOn),
+        ["keyboard"] => Ok(Command::Keyboard),
         ["autologon", "enable"] => Ok(Command::Autologon(autologon::Action::Enable { yes: false })),
         ["autologon", "enable", "--yes"] => {
             Ok(Command::Autologon(autologon::Action::Enable { yes: true }))
@@ -144,6 +149,7 @@ fn main() -> ExitCode {
         Command::Uninstall => install::uninstall(),
         Command::Service => service::run(),
         Command::Pinpad { preview } => pinpad::run(preview),
+        Command::Keyboard => sofa_osk::run_helper().map_err(Into::into),
         // Own exit codes and output protocol (tv_wire); never logs to a file.
         Command::TvOn => return tvchild::run(),
         Command::Autologon(action) => autologon::run(action),
@@ -191,6 +197,8 @@ mod tests {
             Ok(Command::Pinpad { preview: true })
         );
         assert_eq!(p(&["tv-on"]), Ok(Command::TvOn));
+        assert_eq!(p(&["keyboard"]), Ok(Command::Keyboard));
+        assert!(!USAGE.contains("  keyboard"), "hidden subcommand");
         assert!(p(&["tv-on", "x"]).is_err());
         assert!(!USAGE.contains("tv-on"), "hidden subcommand");
         assert_eq!(p(&[]), Ok(Command::Help));

@@ -2139,6 +2139,7 @@ impl Dispatcher {
             }
             Action::ToggleOsk => match &self.engines.osk {
                 Some(osk) => {
+                    osk.set_pointer(self.settings.input.osk_pointer);
                     osk.set_pad(self.settings.ui.glyphs.unwrap_or(self.pad_style));
                     osk.toggle();
                 }
@@ -2152,6 +2153,7 @@ impl Dispatcher {
             }
             Action::ShowOsk { top, bottom } => {
                 if let Some(osk) = &self.engines.osk {
+                    osk.set_pointer(self.settings.input.osk_pointer);
                     osk.set_pad(self.settings.ui.glyphs.unwrap_or(self.pad_style));
                     osk.show_clear_of(top, bottom);
                 }

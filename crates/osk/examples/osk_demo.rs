@@ -25,9 +25,9 @@ fn main() -> Result<(), sofa_osk::OskError> {
     let osk = sofa_osk::spawn(|visible| println!("visible = {visible}"))?;
     println!("Click into Notepad now; the keyboard appears in 5 seconds.");
     thread::sleep(Duration::from_secs(5));
-    osk.show();
+    osk.toggle();
     thread::sleep(Duration::from_secs(60));
-    osk.hide();
+    osk.toggle();
     // Let the UI thread process the hide (and print) before the process exits.
     thread::sleep(Duration::from_millis(200));
     Ok(())

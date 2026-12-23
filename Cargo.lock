@@ -3535,6 +3535,7 @@ dependencies = [
  "serde_json",
  "sofa-core",
  "sofa-draw",
+ "sofa-osk",
  "sofa-tv",
  "tokio",
  "windows",
@@ -3545,9 +3546,11 @@ dependencies = [
 name = "sofa-osk"
 version = "0.4.0"
 dependencies = [
+ "serde",
  "sofa-core",
  "sofa-draw",
  "thiserror 2.0.21",
+ "tokio",
  "tracing",
  "windows",
 ]
