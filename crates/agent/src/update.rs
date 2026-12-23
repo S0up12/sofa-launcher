@@ -10,7 +10,6 @@
 //! its process tree, which would include an installer the agent started and waited on.
 
 use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -28,6 +27,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::w;
 
 use crate::events::{AgentEvent, EventSender};
+use crate::net;
 
 /// The release signing key's public half: X then Y of the P-256 point, hex. Empty: this
 /// build looks for no updates.
@@ -39,7 +39,6 @@ const LATEST: &str = "/S0up12/sofa-launcher/releases/latest/download/";
 pub const FROM_ENV: &str = "SOFA_UPDATE_FROM";
 const MANIFEST: &str = "latest.json";
 const TIMEOUT: Duration = Duration::from_secs(20);
-const CONNECT: Duration = Duration::from_secs(5);
 /// Longest one download may take in all.
 const DEADLINE: Duration = Duration::from_secs(600);
 const MAX_MANIFEST: u64 = 64 * 1024;
@@ -218,23 +217,8 @@ enum Answer {
     Redirect(String),
 }
 
-/// The first address that answers: a dead one costs [`CONNECT`], not Windows' own 21 s.
-fn connect(addrs: impl Iterator<Item = SocketAddr>) -> std::io::Result<TcpStream> {
-    let mut last = std::io::Error::other("no address for the host");
-    for addr in addrs {
-        match TcpStream::connect_timeout(&addr, CONNECT) {
-            Ok(tcp) => return Ok(tcp),
-            Err(e) => last = e,
-        }
-    }
-    Err(last)
-}
-
 fn https_get(host: &str, path: &str, max: u64) -> Result<Answer> {
-    let tcp = connect((host, 443).to_socket_addrs()?)?;
-    tcp.set_read_timeout(Some(TIMEOUT))?;
-    tcp.set_write_timeout(Some(TIMEOUT))?;
-    let mut tls = native_tls::TlsConnector::new()?.connect(host, tcp)?;
+    let mut tls = net::tls(host, TIMEOUT)?;
     write!(
         tls,
         "GET {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: sofa-launcher/{}\r\n\
@@ -450,17 +434,6 @@ mod tests {
         ] {
             assert!(allowed(bad).is_err(), "{bad}");
         }
-    }
-
-    #[test]
-    fn connect_skips_a_dead_address() {
-        let live = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let live = live.local_addr().map(|a| (a, live)).unwrap();
-        // Port 1 on localhost: nothing listens.
-        let dead: SocketAddr = "127.0.0.1:1".parse().unwrap();
-        assert!(connect([dead, live.0].into_iter()).is_ok());
-        assert!(connect([dead].into_iter()).is_err());
-        assert!(connect(std::iter::empty()).is_err());
     }
 
     #[test]

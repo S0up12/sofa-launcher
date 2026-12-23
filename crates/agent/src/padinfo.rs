@@ -8,13 +8,13 @@
 //! overrides it. An own list for those when it matters.
 
 use std::io::{Read, Write};
-use std::net::TcpStream;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 
 use crate::about::{HOST, steam_appid};
 use crate::events::{AgentEvent, EventSender};
+use crate::net;
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 /// Largest answer read; a store page answer is well under this.
@@ -89,10 +89,7 @@ pub(crate) fn encode(s: &str) -> String {
 
 /// GET `path` from `host` over HTTPS: the body of a 200 answer.
 pub(crate) fn https_get(host: &str, path: &str) -> Result<String> {
-    let tcp = TcpStream::connect((host, 443))?;
-    tcp.set_read_timeout(Some(TIMEOUT))?;
-    tcp.set_write_timeout(Some(TIMEOUT))?;
-    let mut tls = native_tls::TlsConnector::new()?.connect(host, tcp)?;
+    let mut tls = net::tls(host, TIMEOUT)?;
     write!(
         tls,
         "GET {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: sofa-launcher/0.1\r\n\
