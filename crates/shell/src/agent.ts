@@ -657,7 +657,7 @@ export function artUrl(path: string | undefined): string | undefined {
 
 export type PowerMode = "efficiency" | "balanced" | "performance";
 /** `game` is the running game (`null`: it is gone, close the overlay). */
-export type Overlay = { game: string | null; power_mode: PowerMode | null; disc?: string | null; minimized?: boolean };
+export type Overlay = { game: string | null; power_mode: PowerMode | null; disc?: string | null; minimized?: boolean; /** Seconds until the sleep timer ends, if it runs. */ sleep_in?: number | null };
 export type PowerAction = "sleep" | "restart" | "shut_down";
 export type AgentCommand =
   | { type: "open_launcher"; launcher: Launcher }
@@ -671,6 +671,7 @@ export type AgentCommand =
   | { type: "reset_settings" }
   | { type: "power"; action: PowerAction }
   | { type: "set_power_mode"; mode: PowerMode }
+  | { type: "set_sleep_timer"; minutes: number | null }
   | { type: "swap_display" }
   | { type: "find_art"; game_id: string; kind: ArtKind; search?: string; title?: string }
   /** `id`: one of the offered choices; `null`: back to the generated cover. */
@@ -704,11 +705,12 @@ export function onOverlay(handler: (overlay: Overlay) => void): () => void {
 
 let mockGame = "Portal 2";
 let mockPowerMode: PowerMode = "balanced";
+let mockSleepIn: number | null = null;
 
 /** Browser preview and developer mode: what Guide during a game would bring up. */
 export function mockOverlay(game = mockGame): void {
   mockGame = game;
-  for (const listener of mockOverlayListeners) listener({ game, power_mode: mockPowerMode });
+  for (const listener of mockOverlayListeners) listener({ game, power_mode: mockPowerMode, sleep_in: mockSleepIn });
 }
 
 /** Commands about games, which developer mode answers itself. */
@@ -719,6 +721,7 @@ const DEMO_COMMANDS = new Set<AgentCommand["type"]>([
   "set_art_fit",
   "close_game",
   "set_power_mode",
+  "set_sleep_timer",
   "uninstall",
 ]);
 
@@ -761,6 +764,10 @@ export async function toAgent(msg: AgentCommand): Promise<void> {
     }
     if (msg.type === "set_power_mode") {
       mockPowerMode = msg.mode;
+      mockOverlay();
+    }
+    if (msg.type === "set_sleep_timer") {
+      mockSleepIn = msg.minutes && msg.minutes * 60;
       mockOverlay();
     }
     if (msg.type === "set_setting") mockSetSetting(msg.path, msg.value);

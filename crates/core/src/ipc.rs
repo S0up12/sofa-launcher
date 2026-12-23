@@ -163,6 +163,9 @@ pub enum ToShell {
         /// The game minimised itself behind the menu, which then covers the desktop.
         #[serde(default)]
         minimized: bool,
+        /// Seconds until the sleep timer puts the PC to sleep, `None` if it is off.
+        #[serde(default)]
+        sleep_in: Option<u32>,
     },
     /// The whole library in library order, hidden games flagged with `hidden` (the shell
     /// leaves them out unless the user asks to see them); the shell sorts. Sent after the
@@ -316,6 +319,10 @@ pub enum ToAgent {
     },
     SetPowerMode {
         mode: PowerMode,
+    },
+    /// Start the sleep timer (again), `None` stops it. It also stops with the game.
+    SetSleepTimer {
+        minutes: Option<u8>,
     },
     /// Swap the output between the two displays (TV <-> monitor).
     SwapDisplay,
@@ -564,6 +571,10 @@ mod tests {
                 },
                 r#"{"type":"set_power_mode","mode":"performance"}"#,
             ),
+            (
+                ToAgent::SetSleepTimer { minutes: Some(30) },
+                r#"{"type":"set_sleep_timer","minutes":30}"#,
+            ),
             (ToAgent::SwapDisplay, r#"{"type":"swap_display"}"#),
             (
                 ToAgent::FindArt {
@@ -698,11 +709,12 @@ mod tests {
             power_mode: Some(PowerMode::Balanced),
             disc: None,
             minimized: false,
+            sleep_in: Some(1800),
         })
         .unwrap();
         assert_eq!(
             line,
-            "{\"type\":\"overlay\",\"game\":\"Portal 2\",\"power_mode\":\"balanced\",\"disc\":null,\"minimized\":false}\n"
+            "{\"type\":\"overlay\",\"game\":\"Portal 2\",\"power_mode\":\"balanced\",\"disc\":null,\"minimized\":false,\"sleep_in\":1800}\n"
         );
     }
 
