@@ -234,6 +234,9 @@ fn start_engines(
     })
     .inspect_err(|e| tracing::error!("on-screen keyboard unavailable: {e}"))
     .ok();
+    if let Some(osk) = &osk {
+        runtime.spawn(osk.clone().serve_helper());
+    }
 
     let tv = settings.tv.as_ref().and_then(|tv| {
         // TvControl spawns tokio tasks later; building it needs no runtime, but keep the

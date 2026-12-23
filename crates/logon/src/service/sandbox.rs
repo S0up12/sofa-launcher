@@ -38,6 +38,7 @@ use windows::Win32::System::JobObjects::{
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
     SetInformationJobObject,
 };
+use windows::Win32::System::RemoteDesktop::WTSQueryUserToken;
 use windows::Win32::System::Threading::{
     CREATE_SUSPENDED, CreateProcessAsUserW, DETACHED_PROCESS, DeleteProcThreadAttributeList,
     EXTENDED_STARTUPINFO_PRESENT, GetCurrentProcess, InitializeProcThreadAttributeList,
@@ -299,13 +300,26 @@ pub fn restricted_primary_token() -> Result<Owned<HANDLE>> {
     unsafe { OpenProcessToken(GetCurrentProcess(), access, &mut own) }
         .context("OpenProcessToken")?;
     // SAFETY: freshly opened handle.
-    let own = unsafe { Owned::new(own) };
+    restricted(unsafe { Owned::new(own) })
+}
 
+/// The token of the user signed in to `session`, minus all privileges. With UAC on this is
+/// an administrator's ordinary token, not the elevated one.
+pub fn restricted_user_token(session: u32) -> Result<Owned<HANDLE>> {
+    let mut user = HANDLE::default();
+    // SAFETY: out handle, wrapped immediately.
+    unsafe { WTSQueryUserToken(session, &mut user) }.context("WTSQueryUserToken")?;
+    // SAFETY: freshly returned handle.
+    restricted(unsafe { Owned::new(user) })
+}
+
+/// A primary copy of `token` without privileges.
+fn restricted(token: Owned<HANDLE>) -> Result<Owned<HANDLE>> {
     let mut restricted = HANDLE::default();
     // SAFETY: valid source token; no SID lists; out handle.
     unsafe {
         CreateRestrictedToken(
-            *own,
+            *token,
             DISABLE_MAX_PRIVILEGE,
             None,
             None,

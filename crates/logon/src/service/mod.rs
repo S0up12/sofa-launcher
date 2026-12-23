@@ -2,7 +2,7 @@
 //!
 //! Accepts STOP, SHUTDOWN, SESSIONCHANGE and POWEREVENT. Every event (and a 5 s wall-clock
 //! tick) re-runs [`reconcile`]: query the console session, decide via [`supervisor`], then
-//! start, keep or kill the single helper. The tick catches missed transitions, a crashed
+//! start, keep or kill the two helpers (PIN pad while locked, keyboard while not). The tick catches missed transitions, a crashed
 //! helper (respawned at most once per tick) and the service starting while the logon screen
 //! is already up.
 //!
@@ -32,7 +32,7 @@ use windows_service::{define_windows_service, service_dispatcher};
 
 use crate::logln;
 use crate::win::now_ms;
-use launch::Helper;
+use launch::{Helper, Kind};
 use supervisor::{Backoff, Console, Plan, SessionEvent, Supervisor, Want};
 use tvwake::{Outcome, StartLock, Trigger, TvWaker};
 
@@ -120,7 +120,8 @@ fn run_service() -> Result<()> {
     ))?;
 
     let mut supervisor = Supervisor::default();
-    let mut slot = Slot::default();
+    let mut pinpad = Slot::new(Kind::PinPad);
+    let mut keyboard = Slot::new(Kind::Keyboard);
     let waker = TvWaker::start(exe.clone())
         .inspect_err(|e| logln!("TV worker not started: {e}"))
         .ok();
@@ -128,7 +129,8 @@ fn run_service() -> Result<()> {
     let mut start_lock = StartLock::default();
     tv.arm(now_ms(), START);
     let console = session::query_console();
-    reconcile(&exe, &supervisor, console, &mut slot);
+    reconcile(&exe, &supervisor, console, &mut pinpad);
+    reconcile(&exe, &supervisor, console, &mut keyboard);
     poll_tv(&mut tv, &mut start_lock, console, waker.as_ref());
     // Wall-clock ticks: a stream of events must not postpone the WTS cross-check.
     let mut next_tick = Instant::now() + TICK;
@@ -164,7 +166,8 @@ fn run_service() -> Result<()> {
                 logln!("WTS lock flag contradicts the last session event; trusting WTS");
             }
         }
-        reconcile(&exe, &supervisor, console, &mut slot);
+        reconcile(&exe, &supervisor, console, &mut pinpad);
+        reconcile(&exe, &supervisor, console, &mut keyboard);
         poll_tv(&mut tv, &mut start_lock, console, waker.as_ref());
     }
 
@@ -175,7 +178,8 @@ fn run_service() -> Result<()> {
         ServiceState::StopPending,
         ServiceControlAccept::empty(),
     ))?;
-    slot.stop("service stop");
+    pinpad.stop("service stop");
+    keyboard.stop("service stop");
     status_handle
         .set_service_status(status(ServiceState::Stopped, ServiceControlAccept::empty()))?;
     Ok(())
@@ -208,9 +212,9 @@ fn poll_tv(
     }
 }
 
-/// Service-side state: the helper (if any) and its crash backoff.
-#[derive(Default)]
+/// Service-side state of one helper: the process (if any) and its crash backoff.
 struct Slot {
+    kind: Kind,
     helper: Option<Helper>,
     backoff: Backoff,
     /// Last reconcile found the console state unknown (log transitions only).
@@ -218,13 +222,22 @@ struct Slot {
 }
 
 impl Slot {
+    fn new(kind: Kind) -> Self {
+        Self {
+            kind,
+            helper: None,
+            backoff: Backoff::default(),
+            unknown: false,
+        }
+    }
+
     fn stop(&mut self, why: &str) {
         if let Some(h) = self.helper.take() {
             if h.alive() {
                 self.backoff.healthy();
             }
             h.kill();
-            logln!("helper stopped ({why})");
+            logln!("{:?} stopped ({why})", self.kind);
         }
     }
 }
@@ -235,9 +248,12 @@ fn reconcile(exe: &Path, supervisor: &Supervisor, console: Console, slot: &mut S
     if slot.helper.as_ref().is_some_and(|h| !h.alive()) {
         slot.helper = None;
         slot.backoff.crashed(now);
-        logln!("helper exited on its own; backing off");
+        logln!("{:?} exited on its own; backing off", slot.kind);
     }
-    let want = supervisor.desired(console);
+    let want = match slot.kind {
+        Kind::PinPad => supervisor.desired(console),
+        Kind::Keyboard => supervisor.desired_keyboard(console),
+    };
     let unknown = want == Want::Unknown;
     if unknown != slot.unknown {
         slot.unknown = unknown;
@@ -252,8 +268,8 @@ fn reconcile(exe: &Path, supervisor: &Supervisor, console: Console, slot: &mut S
         Plan::Spawn(s) | Plan::Respawn(s) => {
             slot.stop(&format!("moving to session {s}"));
             if slot.backoff.ready(now) {
-                slot.helper = launch::spawn(exe, s)
-                    .inspect_err(|e| logln!("helper start failed in session {s}: {e:#}"))
+                slot.helper = launch::spawn(exe, s, slot.kind)
+                    .inspect_err(|e| logln!("{:?} start failed in session {s}: {e:#}", slot.kind))
                     .ok();
                 if slot.helper.is_none() {
                     slot.backoff.crashed(now);
