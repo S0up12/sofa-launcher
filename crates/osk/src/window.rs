@@ -40,7 +40,9 @@ use crate::OskError;
 use crate::OskInput;
 use crate::geometry::{Metrics, PxRect};
 use crate::layout::Focus;
-use crate::msg::{PADS, WM_OSK_HIDE, WM_OSK_INPUT, WM_OSK_PAD, WM_OSK_SHOW, WM_OSK_TOGGLE, decode};
+use crate::msg::{
+    PADS, WM_OSK_HIDE, WM_OSK_INPUT, WM_OSK_PAD, WM_OSK_SHOW, WM_OSK_TOGGLE, decode, decode_field,
+};
 use crate::paint::{self, View};
 use crate::state::{KeyOut, OskState};
 use crate::typing;
@@ -58,6 +60,8 @@ struct Ui {
     pad: PadStyle,
     state: OskState,
     metrics: Metrics,
+    /// The text field to stay clear of.
+    field: Option<(i32, i32)>,
     visible: Arc<AtomicBool>,
     on_visibility: Rc<dyn Fn(bool) + Send>,
     hover: Option<Focus>,
@@ -118,6 +122,7 @@ pub(crate) fn run(
         *cell.borrow_mut() = Some(Ui {
             painter,
             pad: PadStyle::default(),
+            field: None,
             state,
             metrics,
             visible,
@@ -261,7 +266,11 @@ fn show(hwnd: HWND) {
             ui.pressed = None;
             ui.gamepad = true;
         }
-        (ui.metrics.place(work), !was, ui.on_visibility.clone())
+        (
+            ui.metrics.place(work, ui.field),
+            !was,
+            ui.on_visibility.clone(),
+        )
     }) else {
         return;
     };
@@ -307,7 +316,10 @@ fn hide(hwnd: HWND) {
 fn toggle(hwnd: HWND) {
     match with_ui(|ui| ui.visible.load(Ordering::SeqCst)) {
         Some(true) => hide(hwnd),
-        Some(false) => show(hwnd),
+        Some(false) => {
+            with_ui(|ui| ui.field = None);
+            show(hwnd);
+        }
         None => {}
     }
 }
@@ -450,6 +462,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             LRESULT(0)
         }
         WM_OSK_SHOW => {
+            with_ui(|ui| ui.field = decode_field(wp.0));
             show(hwnd);
             LRESULT(0)
         }

@@ -20,6 +20,12 @@ pub enum AgentEvent {
     Input(sofa_input::InputEvent),
     /// The on-screen keyboard was shown (`true`) or hidden (`false`), from its UI thread.
     OskVisible(bool),
+    /// The controller clicked a text field, from its `top` to its `bottom` on the screen
+    /// ([`crate::textfield`]).
+    TextFieldClicked {
+        top: i32,
+        bottom: i32,
+    },
     /// The TV reported a pairing token after a command; persist it if it changed.
     TvToken(Secret),
     /// A store installed or removed something (see [`crate::watch`]): rescan.

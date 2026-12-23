@@ -37,6 +37,7 @@ mod shell_proc;
 mod single_instance;
 mod sleep_timer;
 mod steamgriddb;
+mod textfield;
 mod tray;
 mod tv;
 mod update;

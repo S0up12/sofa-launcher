@@ -97,6 +97,13 @@ pub enum Action {
     },
     TvOn,
     ToggleOsk,
+    /// Open the on-screen keyboard if the click that just happened was in a text field.
+    CheckTextField,
+    /// Open it, clear of the field between these screen heights.
+    ShowOsk {
+        top: i32,
+        bottom: i32,
+    },
     /// Feed the visible on-screen keyboard.
     Osk(OskInput),
     /// Send the library and the scanning state to the shell.
@@ -332,6 +339,11 @@ pub fn decide(event: &AgentEvent, s: Snapshot) -> Vec<Action> {
         | AgentEvent::Shell(_)
         | AgentEvent::OskVisible(_)
         | AgentEvent::TvToken(_) => vec![],
+        AgentEvent::TextFieldClicked { .. } if s.locked || s.osk_visible => vec![],
+        AgentEvent::TextFieldClicked { top, bottom } => vec![Action::ShowOsk {
+            top: *top,
+            bottom: *bottom,
+        }],
     }
 }
 
@@ -430,6 +442,7 @@ fn decide_input(input: &InputEvent, s: Snapshot) -> Vec<Action> {
         | InputEvent::Guide
         | InputEvent::OpenShell
         | InputEvent::ToggleKeyboard
+        | InputEvent::Clicked
             if s.locked =>
         {
             vec![]
@@ -447,6 +460,8 @@ fn decide_input(input: &InputEvent, s: Snapshot) -> Vec<Action> {
         // An explicit binding/combo: honour it in either mode.
         InputEvent::OpenShell => open_shell(s),
         InputEvent::ToggleKeyboard => vec![Action::ToggleOsk],
+        InputEvent::Clicked if s.osk_visible => vec![],
+        InputEvent::Clicked => vec![Action::CheckTextField],
         // While the keyboard is up, navigation and its buttons drive it.
         other if s.osk_visible => osk_input(other).map(Action::Osk).into_iter().collect(),
         InputEvent::Nav(nav) if s.shell_connected => {
@@ -1078,6 +1093,7 @@ impl Dispatcher {
             | AgentEvent::DiagnosticsSaved(_)
             | AgentEvent::UpdateFound(_)
             | AgentEvent::UpdateReady(_)
+            | AgentEvent::TextFieldClicked { .. }
             | AgentEvent::ArtChoices { .. } => {}
             AgentEvent::Power(power) => {
                 tracing::info!(?power, "power event");
@@ -2128,6 +2144,18 @@ impl Dispatcher {
                 }
                 None => tracing::warn!("on-screen keyboard is not available"),
             },
+            Action::CheckTextField => {
+                let events = self.events.clone();
+                crate::textfield::after_click(move |top, bottom| {
+                    let _ = events.send(AgentEvent::TextFieldClicked { top, bottom });
+                });
+            }
+            Action::ShowOsk { top, bottom } => {
+                if let Some(osk) = &self.engines.osk {
+                    osk.set_pad(self.settings.ui.glyphs.unwrap_or(self.pad_style));
+                    osk.show_clear_of(top, bottom);
+                }
+            }
             Action::Osk(input) => {
                 if let Some(osk) = &self.engines.osk {
                     osk.input(input);
@@ -3174,6 +3202,29 @@ mod tests {
         };
         assert_eq!(s.tick(at(5), up), SessionStep::Front);
         assert!(s.running);
+    }
+
+    #[test]
+    fn a_clicked_text_field_opens_the_keyboard_once() {
+        let click = AgentEvent::Input(InputEvent::Clicked);
+        let field = AgentEvent::TextFieldClicked { top: 1, bottom: 2 };
+        assert_eq!(decide(&click, FULL_IDLE), vec![Action::CheckTextField]);
+        assert_eq!(
+            decide(&field, FULL_IDLE),
+            vec![Action::ShowOsk { top: 1, bottom: 2 }]
+        );
+        let open = Snapshot {
+            osk_visible: true,
+            ..FULL_IDLE
+        };
+        let locked = Snapshot {
+            locked: true,
+            ..FULL_IDLE
+        };
+        for s in [open, locked] {
+            assert_eq!(decide(&click, s), vec![]);
+            assert_eq!(decide(&field, s), vec![]);
+        }
     }
 
     #[test]

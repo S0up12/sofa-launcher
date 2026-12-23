@@ -3,7 +3,7 @@
 use crate::InputEvent;
 use crate::audio::VolumeControl;
 use crate::inject::{InputBackend, build_inputs};
-use crate::output::Output;
+use crate::output::{MouseButton, Output};
 
 /// Performs outputs. Generic over the side-effect backends so tests can use fakes.
 pub struct Dispatcher<B, V, F> {
@@ -39,7 +39,16 @@ where
                         tracing::warn!("{e}");
                     }
                 }
-                other => self.inject(&other),
+                other => {
+                    self.inject(&other);
+                    if let Output::MouseButton {
+                        button: MouseButton::Left,
+                        down: false,
+                    } = other
+                    {
+                        self.emit(InputEvent::Clicked);
+                    }
+                }
             }
         }
     }
@@ -132,12 +141,16 @@ mod tests {
                 button: MouseButton::Left,
                 down: true,
             },
+            Output::MouseButton {
+                button: MouseButton::Left,
+                down: false,
+            },
             Output::Wheel { v: 0, h: 0 },
         ]);
 
-        assert_eq!(*batches.borrow(), [1, 4, 1]);
+        assert_eq!(*batches.borrow(), [1, 4, 1, 1]);
         assert_eq!(*ops.borrow(), [VolumeOp::Up]);
-        assert_eq!(*events.borrow(), [InputEvent::Guide]);
+        assert_eq!(*events.borrow(), [InputEvent::Guide, InputEvent::Clicked]);
     }
 
     #[test]
