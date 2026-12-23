@@ -1,4 +1,5 @@
-//! Run at logon via `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, value `sofa`.
+//! Run at logon via `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, value
+//! `Sofa Launcher`.
 
 use std::path::Path;
 
@@ -12,7 +13,9 @@ use windows::core::{HSTRING, PCWSTR};
 /// Run key under HKCU.
 pub const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 /// Value name inside [`RUN_KEY`].
-pub const VALUE_NAME: &str = "sofa";
+pub const VALUE_NAME: &str = "Sofa Launcher";
+/// Its name up to 0.4.0. Another app uses it too (names ignore case), so [`sync`] moves off it.
+const OLD_VALUE_NAME: &str = "sofa";
 
 /// Register the current executable to start at logon.
 pub fn enable() -> anyhow::Result<()> {
@@ -35,6 +38,10 @@ pub fn sync(want: bool) -> anyhow::Result<()> {
 }
 
 pub(crate) fn sync_at(subkey: &str, exe: &Path, want: bool) -> anyhow::Result<()> {
+    // Only sofa's own entry: the other app's may be there by now.
+    if read_value(subkey, OLD_VALUE_NAME).is_some_and(|v| v.contains("sofa-agent.exe")) {
+        delete_value(subkey, OLD_VALUE_NAME)?;
+    }
     match (want, read_at(subkey)) {
         (true, Some(value)) if value == command_line(exe) => Ok(()),
         (true, _) => enable_at(subkey, exe),
@@ -55,6 +62,10 @@ pub fn command_line(exe: &Path) -> String {
 
 /// Write [`VALUE_NAME`] = quoted `exe` under `HKCU\subkey`, creating the key if needed.
 pub(crate) fn enable_at(subkey: &str, exe: &Path) -> anyhow::Result<()> {
+    write_value(subkey, VALUE_NAME, exe)
+}
+
+fn write_value(subkey: &str, name: &str, exe: &Path) -> anyhow::Result<()> {
     let data: Vec<u8> = command_line(exe)
         .encode_utf16()
         .chain(std::iter::once(0))
@@ -74,7 +85,7 @@ pub(crate) fn enable_at(subkey: &str, exe: &Path) -> anyhow::Result<()> {
             &mut key,
             None,
         ))?;
-        let result = RegSetValueExW(key, &HSTRING::from(VALUE_NAME), None, REG_SZ, Some(&data));
+        let result = RegSetValueExW(key, &HSTRING::from(name), None, REG_SZ, Some(&data));
         let _ = RegCloseKey(key);
         check(result)
     }
@@ -82,6 +93,10 @@ pub(crate) fn enable_at(subkey: &str, exe: &Path) -> anyhow::Result<()> {
 
 /// Delete [`VALUE_NAME`] under `HKCU\subkey`; a missing key or value is not an error.
 pub(crate) fn disable_at(subkey: &str) -> anyhow::Result<()> {
+    delete_value(subkey, VALUE_NAME)
+}
+
+fn delete_value(subkey: &str, name: &str) -> anyhow::Result<()> {
     let mut key = HKEY::default();
     // SAFETY: valid strings and out-pointer; the key is closed below.
     unsafe {
@@ -96,7 +111,7 @@ pub(crate) fn disable_at(subkey: &str) -> anyhow::Result<()> {
             return Ok(());
         }
         check(open)?;
-        let result = RegDeleteValueW(key, &HSTRING::from(VALUE_NAME));
+        let result = RegDeleteValueW(key, &HSTRING::from(name));
         let _ = RegCloseKey(key);
         if result == ERROR_FILE_NOT_FOUND {
             return Ok(());
@@ -107,8 +122,12 @@ pub(crate) fn disable_at(subkey: &str) -> anyhow::Result<()> {
 
 /// Read [`VALUE_NAME`] under `HKCU\subkey`, or `None` if missing or not a string.
 pub(crate) fn read_at(subkey: &str) -> Option<String> {
+    read_value(subkey, VALUE_NAME)
+}
+
+fn read_value(subkey: &str, name: &str) -> Option<String> {
     let subkey = HSTRING::from(subkey);
-    let value = HSTRING::from(VALUE_NAME);
+    let value = HSTRING::from(name);
     let mut bytes = 0u32;
     // SAFETY: first call queries the size, second fills a buffer of that size.
     unsafe {
@@ -198,5 +217,15 @@ mod tests {
         assert_eq!(read_at(&key.0), Some(command_line(moved)));
         sync_at(&key.0, moved, false).unwrap();
         assert_eq!(read_at(&key.0), None);
+
+        // The old name goes, unless it is the other app's.
+        let old = || read_value(&key.0, OLD_VALUE_NAME);
+        write_value(&key.0, OLD_VALUE_NAME, exe).unwrap();
+        sync_at(&key.0, exe, true).unwrap();
+        assert_eq!((old(), read_at(&key.0)), (None, Some(command_line(exe))));
+        let other = Path::new(r"C:\Users\me\AppData\Local\Programs\Sofa\Sofa.exe");
+        write_value(&key.0, OLD_VALUE_NAME, other).unwrap();
+        sync_at(&key.0, exe, false).unwrap();
+        assert_eq!((old(), read_at(&key.0)), (Some(command_line(other)), None));
     }
 }

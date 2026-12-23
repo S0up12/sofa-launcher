@@ -46,7 +46,7 @@
 !macro NSIS_HOOK_PREUNINSTALL
   !insertmacro SOFA_STOP
   ; sofa's "Start sofa at sign-in" for the user uninstalling.
-  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "sofa"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Sofa Launcher"
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL
