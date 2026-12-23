@@ -59,6 +59,10 @@ const WALL_GAP = 1.5;
 const WALL_RADIUS = 120;
 /** Radians between wall columns on the cylinder. */
 const WALL_STEP = (W * WALL_SCALE + WALL_GAP) / WALL_RADIUS;
+/** Spotlight, in vh: the large case's middle from the screen's (its spot in the strip stays
+ *  open under it), and the strip's covers, the gap between them and their foot under the floor
+ *  line. `back` and `ahead`: covers either side of it, enough for a 21:9 screen. */
+const SPOT = { x: -44, caseH: 16, gap: 1.8, foot: 21, back: 7, ahead: 14 };
 /** Degrees of turn per percent of right stick: 25° at full tilt. */
 const TILT = 0.25;
 
@@ -127,6 +131,21 @@ export function place(i: number, focused: number, layout: StageLayout, anchor = 
       reflect: true,
     };
   }
+  if (layout === "spotlight") {
+    // No reflection: it would lie over the strip.
+    if (d === 0) return { x: SPOT.x, y: 0, z: 6, ry: 12 * RAD, s: 0.92, opacity: 1, reflect: false };
+    const s = SPOT.caseH / H;
+    return {
+      x: SPOT.x + d * (W * s + SPOT.gap),
+      y: -SPOT.foot,
+      z: 0,
+      ry: 0,
+      s,
+      straight: true,
+      opacity: d <= -SPOT.back || d >= SPOT.ahead ? 0 : 1,
+      reflect: false,
+    };
+  }
   const k = 0.92;
   if (d === 0) return { x: 0, y: 0, z: 10, ry: 0, s: k, opacity: 1, reflect: true };
   return {
@@ -146,6 +165,7 @@ export function span(focused: number, layout: StageLayout, anchor = focused): [n
     const col = Math.floor(anchor / WALL_ROWS);
     return [Math.max(0, (col - WALL_SPAN) * WALL_ROWS), (col + WALL_SPAN + 1) * WALL_ROWS];
   }
+  if (layout === "spotlight") return [Math.max(0, focused - SPOT.back), focused + SPOT.ahead + 1];
   const back = layout === "shelf" ? 1 : COVER_SPAN;
   return [Math.max(0, focused - back), focused + (layout === "shelf" ? SHELF_SPAN : COVER_SPAN) + 1];
 }
