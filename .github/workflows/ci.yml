@@ -14,7 +14,9 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: crates/shell/package-lock.json
+          cache-dependency-path: |
+            crates/shell/package-lock.json
+            site/package-lock.json
 
       # tauri-build needs the built front-end (frontendDist = ../dist) before the shell crate compiles.
       - name: Shell front-end
@@ -23,6 +25,14 @@ jobs:
           npm ci
           npm run check
           npm test
+          npm run build
+
+      # The site's demo imports the launcher's stage code; Netlify skips launcher-only changes.
+      - name: Site
+        working-directory: site
+        run: |
+          npm ci
+          npm run check
           npm run build
 
       - uses: dtolnay/rust-toolchain@stable
