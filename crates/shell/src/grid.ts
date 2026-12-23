@@ -164,11 +164,39 @@ export class Drag {
 
 const TRANSPOSE: Partial<Record<Nav, Nav>> = { up: "left", down: "right", left: "up", right: "down" };
 
+/** Spotlight goes round from this many games on; fewer would mostly show the same ones again. */
+const LOOP_MIN = 5;
+export const loops = (count: number) => count >= LOOP_MIN;
+
+/** Rounds of the loop (+1, 0 or -1) a move from game `from` to `to` adds, the short way. */
+export function lapsTo(from: number, to: number, count: number): number {
+  if (!loops(count) || Math.abs(to - from) <= count / 2) return 0;
+  return to < from ? 1 : -1;
+}
+
 /**
- * New focus index in a carousel `layout`: coverflow, shelf and spotlight are one row (Left/Right);
- * the wall is columns of WALL_ROWS, i.e. a transposed grid.
+ * Spotlight's strip: the games from `back` before the focus to `ahead` past it (`d` from it),
+ * going round. With few games one shows more than once, so each has the `lap` it is in.
+ */
+export function strip(focused: number, lap: number, count: number, back: number, ahead: number) {
+  const slots: { index: number; lap: number; d: number }[] = [];
+  for (let d = -back; d <= ahead; d++) {
+    const i = focused + d;
+    const round = Math.floor(i / count);
+    if (round === 0 || loops(count)) slots.push({ index: i - round * count, lap: lap + round, d });
+  }
+  return slots;
+}
+
+/**
+ * New focus index in a carousel `layout`: coverflow, shelf and spotlight are one row (Left/Right),
+ * spotlight's going round; the wall is columns of WALL_ROWS, i.e. a transposed grid.
  */
 export function moveInLayout(index: number, nav: Nav, count: number, layout: StageLayout): number {
   if (layout === "wall") return moveFocus(index, TRANSPOSE[nav] ?? nav, count, WALL_ROWS);
+  if (layout === "spotlight" && loops(count)) {
+    if (nav === "left") return (index + count - 1) % count;
+    if (nav === "right") return (index + 1) % count;
+  }
   return moveFocus(index, nav, count, count);
 }
