@@ -104,6 +104,8 @@ impl Pads {
     /// Initialise SDL with only the gamepad subsystem.
     pub fn new() -> Result<Self> {
         sdl3::hint::set("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "1");
+        // Or SDL swallows Ctrl+C and the preview cannot be ended.
+        sdl3::hint::set("SDL_NO_SIGNAL_HANDLERS", "1");
         let sdl = sdl3::init().map_err(|e| anyhow!("SDL_Init: {e}"))?;
         let subsystem = sdl.gamepad().map_err(|e| anyhow!("SDL gamepad: {e}"))?;
         let pump = sdl.event_pump().map_err(|e| anyhow!("SDL events: {e}"))?;
