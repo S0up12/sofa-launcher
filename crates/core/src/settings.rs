@@ -114,6 +114,7 @@ impl Settings {
             &mut looks.coverflow,
             &mut looks.shelf,
             &mut looks.wall,
+            &mut looks.spotlight,
             &mut looks.rows,
             &mut looks.desktop,
         ] {
@@ -236,6 +237,8 @@ pub enum CaseLayout {
     Coverflow,
     Shelf,
     Wall,
+    /// One game large, the others in a strip of covers under it.
+    Spotlight,
     /// A row each for the last played, the favourites and every store.
     Rows,
     /// A game list beside a flat wall, for keyboard and mouse.
@@ -369,6 +372,7 @@ pub struct LayoutLooks {
     pub coverflow: LayoutLook,
     pub shelf: LayoutLook,
     pub wall: LayoutLook,
+    pub spotlight: LayoutLook,
     pub rows: LayoutLook,
     pub desktop: LayoutLook,
 }
@@ -855,6 +859,14 @@ mod tests {
             .unwrap();
         assert_eq!(s.ui.default_layout, CaseLayout::Desktop);
         assert_eq!(s.ui.layouts.desktop.logo_size, Some(150), "clamped");
+        let s = s
+            .with_changes(vec![
+                ("/ui/default_layout".into(), "spotlight".into()),
+                ("/ui/layouts/spotlight/logo_size".into(), 200.into()),
+            ])
+            .unwrap();
+        assert_eq!(s.ui.default_layout, CaseLayout::Spotlight);
+        assert_eq!(s.ui.layouts.spotlight.logo_size, Some(150), "clamped");
     }
 
     #[test]

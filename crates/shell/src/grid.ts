@@ -55,7 +55,7 @@ export function pointerMoved(e: MouseEvent): boolean {
 }
 
 /** Carousel layouts, cycled with L3 (`layout`). */
-export const STAGE_LAYOUTS = ["coverflow", "shelf", "wall"] as const;
+export const STAGE_LAYOUTS = ["coverflow", "shelf", "wall", "spotlight"] as const;
 export type StageLayout = (typeof STAGE_LAYOUTS)[number];
 /** Rows: one under the other, by what is in them (`libraryLines`, `rowsGrid` in stage.ts).
  *  Desktop: a game list beside a flat wall that scrolls up and down (`flatGrid`). */
@@ -65,6 +65,7 @@ export const LAYOUT_LABEL: Record<Layout, string> = {
   coverflow: "Coverflow",
   shelf: "Shelf",
   wall: "Wall",
+  spotlight: "Spotlight",
   rows: "Rows",
   desktop: "Desktop",
 };
@@ -164,7 +165,7 @@ export class Drag {
 const TRANSPOSE: Partial<Record<Nav, Nav>> = { up: "left", down: "right", left: "up", right: "down" };
 
 /**
- * New focus index in a carousel `layout`: coverflow and shelf are one row (Left/Right);
+ * New focus index in a carousel `layout`: coverflow, shelf and spotlight are one row (Left/Right);
  * the wall is columns of WALL_ROWS, i.e. a transposed grid.
  */
 export function moveInLayout(index: number, nav: Nav, count: number, layout: StageLayout): number {

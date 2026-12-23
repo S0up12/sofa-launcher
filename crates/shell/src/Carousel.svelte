@@ -271,13 +271,13 @@
   let dragged = false;
   function down(e: PointerEvent) {
     if (e.button !== 0) return;
-    // About a case's width on the wall, less in the rows, where the cases overlap.
+    // About a case's width on the wall and in Spotlight's strip, less in the rows, where the cases overlap.
     // Desktop: a row, up or down. Rows: a case, along the row.
     // ponytail: no dragging from row to row; the wheel does that.
     drag =
       layout === "desktop"
         ? new Drag(e.clientY, (innerHeight * flat.rowStep) / 100)
-        : new Drag(e.clientX, innerHeight * (rows ? rows.grid.colStep / 100 : layout === "wall" ? 0.13 : 0.07));
+        : new Drag(e.clientX, innerHeight * (rows ? rows.grid.colStep / 100 : layout === "wall" || layout === "spotlight" ? 0.13 : 0.07));
     dragged = false;
     canvas.setPointerCapture(e.pointerId);
   }
@@ -602,6 +602,11 @@
     --floor: 71%;
   }
 
+  /* Room for the strip of covers under the large case. */
+  .spotlight {
+    --floor: 66%;
+  }
+
   /* Details (and the start from there): no hints under the case, so it stands lower. */
   .stage.lowered {
     --floor: 73%;
@@ -856,11 +861,25 @@
     --logo-size: calc(16vh * var(--logo-scale));
   }
 
-  .shelf .info h2 {
+  .shelf .info h2,
+  .spotlight .info h2 {
     font-size: calc(5.6vh * var(--text-scale-big));
     line-height: 1.1;
     white-space: normal;
     text-wrap: balance;
+  }
+
+  /* Beside the large case (the stage's SPOT), above the strip. */
+  .spotlight .info {
+    top: 24vh;
+    bottom: auto;
+    left: calc(50vw - 20vh);
+    text-align: left;
+  }
+
+  .spotlight .info .logo {
+    --logo-size: calc(24vh * var(--logo-scale));
+    max-height: 18vh;
   }
 
   .wall .info {

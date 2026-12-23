@@ -73,6 +73,7 @@
   import TrophyIcon from "@lucide/svelte/icons/trophy";
   import PanelLeftIcon from "@lucide/svelte/icons/panel-left";
   import Rows3Icon from "@lucide/svelte/icons/rows-3";
+  import GalleryThumbnailsIcon from "@lucide/svelte/icons/gallery-thumbnails";
   import LayoutGridIcon from "@lucide/svelte/icons/layout-grid";
   import ListFilterIcon from "@lucide/svelte/icons/list-filter";
   import InfoIcon from "@lucide/svelte/icons/info";
@@ -356,6 +357,7 @@
     coverflow: GalleryHorizontalIcon,
     shelf: GalleryHorizontalEndIcon,
     wall: LayoutGridIcon,
+    spotlight: GalleryThumbnailsIcon,
     rows: Rows3Icon,
     desktop: PanelLeftIcon,
   };
@@ -2092,7 +2094,7 @@
     {/snippet}
     {#snippet tools(_: GameTile)}
       {#if !panel && !fitEdit && (!typing || listSearch)}
-        <div class={["row", { down: layout === "shelf" }]} inert={discOut}>
+        <div class={["row", { down: layout === "shelf" || layout === "spotlight" }]} inert={discOut}>
           <Drop at={zone === "tools" ? clampi(toolAt, gameTools.length) : -1} motion={motion.fades} />
           {#each gameTools as t, i (t.label)}{@render icon(t, zone === "tools" && i === clampi(toolAt, gameTools.length), () => {
               zone = "tools";

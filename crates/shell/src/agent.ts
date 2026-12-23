@@ -176,7 +176,7 @@ export const DEFAULT_SETTINGS: Settings = {
     },
     developer_mode: false,
     showcase_mode: false,
-    layouts: { coverflow: { ...NO_LOOK }, shelf: { ...NO_LOOK }, wall: { ...NO_LOOK }, rows: { ...NO_LOOK }, desktop: { ...NO_LOOK } },
+    layouts: { coverflow: { ...NO_LOOK }, shelf: { ...NO_LOOK }, wall: { ...NO_LOOK }, spotlight: { ...NO_LOOK }, rows: { ...NO_LOOK }, desktop: { ...NO_LOOK } },
     presets: [],
     desktop_window: false,
   },
