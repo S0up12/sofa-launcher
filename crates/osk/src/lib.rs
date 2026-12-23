@@ -26,6 +26,7 @@ use std::thread;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
 
+use sofa_core::settings::PadStyle;
 pub use state::KeyOut;
 
 /// Controller-level commands for the keyboard (gamepad mode).
@@ -116,6 +117,13 @@ impl OskHandle {
     /// Whether the keyboard is visible (as of the last show/hide the UI thread processed).
     pub fn is_visible(&self) -> bool {
         self.shared.visible.load(Ordering::SeqCst)
+    }
+
+    /// The controller whose buttons are drawn on the keys that have one.
+    pub fn set_pad(&self, style: PadStyle) {
+        if let Some(i) = msg::PADS.iter().position(|p| *p == style) {
+            self.shared.post(msg::WM_OSK_PAD, i);
+        }
     }
 
     /// Feeds a gamepad command. Ignored while the keyboard is hidden.

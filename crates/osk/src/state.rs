@@ -1,5 +1,7 @@
 //! Pure keyboard state: current page, focused key, shift/caps, and what each input types.
 
+use sofa_draw::icons::{self, Icon};
+
 use crate::OskInput;
 use crate::layout::{Direction, Focus, Key, KeyAction, Page, PageKind, letters_page, symbols_page};
 
@@ -51,27 +53,16 @@ impl Shift {
     }
 }
 
-/// A key's display label.
+/// What a key shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Label {
-    pub text: String,
-    /// Draw with a symbol font (arrows, return, backspace glyphs).
-    pub symbol: bool,
+pub enum Label {
+    Text(String),
+    Icon(Icon),
 }
 
 impl Label {
-    fn text(s: impl Into<String>) -> Self {
-        Self {
-            text: s.into(),
-            symbol: false,
-        }
-    }
-
-    fn symbol(s: &str) -> Self {
-        Self {
-            text: s.into(),
-            symbol: true,
-        }
+    fn text(text: impl ToString) -> Self {
+        Self::Text(text.to_string())
     }
 }
 
@@ -174,18 +165,18 @@ impl OskState {
                 Label::text(c.to_uppercase().collect::<String>())
             }
             KeyAction::Char(c) => Label::text(c),
-            KeyAction::Shift if self.shift == Shift::Caps => Label::symbol("\u{21EA}"),
-            KeyAction::Shift => Label::symbol("\u{21E7}"),
+            KeyAction::Shift if self.shift == Shift::Caps => Label::Icon(icons::CAPS),
+            KeyAction::Shift => Label::Icon(icons::SHIFT),
             KeyAction::Symbols => Label::text(match self.kind {
                 PageKind::Letters => "&123",
                 PageKind::Symbols => "ABC",
             }),
-            KeyAction::Space => Label::text("space"),
-            KeyAction::Backspace => Label::symbol("\u{232B}"),
-            KeyAction::Enter => Label::symbol("\u{21B5}"),
-            KeyAction::Left => Label::symbol("\u{2190}"),
-            KeyAction::Right => Label::symbol("\u{2192}"),
-            KeyAction::Close => Label::symbol("\u{2715}"),
+            KeyAction::Space => Label::text("Space"),
+            KeyAction::Backspace => Label::Icon(icons::DELETE),
+            KeyAction::Enter => Label::Icon(icons::ENTER),
+            KeyAction::Left => Label::Icon(icons::LEFT),
+            KeyAction::Right => Label::Icon(icons::RIGHT),
+            KeyAction::Close => Label::Icon(icons::HIDE),
         }
     }
 
@@ -357,14 +348,17 @@ mod tests {
     fn labels_follow_shift_and_page() {
         let mut s = OskState::new();
         let q = Key::char('q');
-        assert_eq!(s.label(&q).text, "q");
+        assert_eq!(s.label(&q), Label::text("q"));
         s.apply(OskInput::Shift);
-        assert_eq!(s.label(&q).text, "Q");
+        assert_eq!(s.label(&q), Label::text("Q"));
         let sym = Key::new(KeyAction::Symbols, 1.5);
-        assert_eq!(s.label(&sym).text, "&123");
+        assert_eq!(s.label(&sym), Label::text("&123"));
         s.apply(OskInput::Symbols);
-        assert_eq!(s.label(&sym).text, "ABC");
-        assert!(s.label(&Key::new(KeyAction::Enter, 1.0)).symbol);
+        assert_eq!(s.label(&sym), Label::text("ABC"));
+        assert_eq!(
+            s.label(&Key::new(KeyAction::Enter, 1.0)),
+            Label::Icon(icons::ENTER)
+        );
     }
 
     #[test]

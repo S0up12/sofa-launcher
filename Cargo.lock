@@ -3505,6 +3505,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "sofa-draw"
+version = "0.4.0"
+dependencies = [
+ "sofa-core",
+ "windows",
+ "windows-numerics",
+]
+
+[[package]]
 name = "sofa-input"
 version = "0.4.0"
 dependencies = [
@@ -3525,6 +3534,7 @@ dependencies = [
  "sdl3",
  "serde_json",
  "sofa-core",
+ "sofa-draw",
  "sofa-tv",
  "tokio",
  "windows",
@@ -3535,6 +3545,8 @@ dependencies = [
 name = "sofa-osk"
 version = "0.4.0"
 dependencies = [
+ "sofa-core",
+ "sofa-draw",
  "thiserror 2.0.21",
  "tracing",
  "windows",

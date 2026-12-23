@@ -21,6 +21,7 @@ pub mod window;
 use std::time::Duration;
 
 use anyhow::{Result, bail};
+use sofa_core::settings::PadStyle;
 
 use crate::logln;
 use crate::win::{is_local_system, now_ms};
@@ -86,7 +87,10 @@ impl Ui {
                 }
             }
             PadEvent::DirUp(id, d) => self.repeat.release(id, d),
-            PadEvent::Connected(name, id) => logln!("controller connected: {name} (id {id})"),
+            PadEvent::Connected(name, id) => {
+                logln!("controller connected: {name} (id {id})");
+                self.window.set_pad(PadStyle::from_name(&name));
+            }
             PadEvent::Disconnected(id) => {
                 self.pad.pad_removed(id);
                 self.repeat.clear_pad(id);

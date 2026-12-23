@@ -1,0 +1,12 @@
+[package]
+name = "sofa-draw"
+description = "The launcher's look for sofa's native windows (keyboard, PIN pad): Direct2D into a layered window."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+sofa-core = { path = "../core" }
+windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Graphics_Direct2D", "Win32_Graphics_Direct2D_Common", "Win32_Graphics_DirectWrite", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-numerics = "0.3.1"
