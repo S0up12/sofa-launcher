@@ -877,6 +877,14 @@
     text-align: left;
   }
 
+  /* The strip comes out of the dark at one side and goes into it at the other; everything
+     above it stays whole (the two masks add up). */
+  .spotlight:not(.lowered, .playing) canvas {
+    mask-image:
+      linear-gradient(#000 67vh, transparent 71vh),
+      linear-gradient(90deg, transparent 1%, rgb(0 0 0 / 0.25) 7%, #000 20%, #000 80%, rgb(0 0 0 / 0.25) 93%, transparent 99%);
+  }
+
   .spotlight .info .logo {
     --logo-size: calc(24vh * var(--logo-scale));
     max-height: 18vh;
