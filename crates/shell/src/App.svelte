@@ -98,7 +98,7 @@
   import SetupPanel from "./Setup.svelte";
   import { navSound, play, type Sound } from "./sounds";
   import { glyph, KEY_ICON, keyLabel, tool, type Button, type Tool } from "./glyphs";
-  import { LAYOUT_LABEL, WALL_ROWS, lastTop, layoutsOn, moveFocus, moveInLayout, moveInRows, pointerMoved, scrolledWall, shiftedWall, topFor, type Layout, type Nav, type Spot } from "./grid";
+  import { LAYOUT_LABEL, WALL_ROWS, lapsTo, lastTop, layoutsOn, moveFocus, moveInLayout, moveInRows, pointerMoved, scrolledWall, shiftedWall, topFor, type Layout, type Nav, type Spot } from "./grid";
   import {
     FEATURED,
     featuredTiles,
@@ -593,7 +593,10 @@
     now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: settings.ui.clock === "h12" }),
   );
 
+  /** Spotlight: rounds of its loop so far, so the strip glides on past the last game. */
+  let lap = $state(0);
   function focusIndex(index: number) {
+    if (layout === "spotlight") lap += lapsTo(focused, index, tiles.length);
     focusedId = tiles[index]?.id;
   }
 
@@ -797,6 +800,7 @@
   function nextLayout() {
     const on = layoutsOn(settings.ui);
     layout = on[(on.indexOf(layout) + 1) % on.length];
+    lap = 0;
     notify(LAYOUT_LABEL[layout]);
     // Rows opens on its banner.
     if (lined) {
@@ -2020,6 +2024,7 @@
     {brokenArt}
     onbroken={(path) => (brokenArt = { ...brokenArt, [path]: true })}
     onpick={onTileClick}
+    {lap}
     anchor={wallStill ? wallCol * WALL_ROWS : undefined}
     {flat}
     top={deskTop}

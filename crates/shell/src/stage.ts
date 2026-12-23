@@ -62,7 +62,7 @@ const WALL_STEP = (W * WALL_SCALE + WALL_GAP) / WALL_RADIUS;
 /** Spotlight, in vh: the large case's middle from the screen's (its spot in the strip stays
  *  open under it), and the strip's covers, the gap between them and their foot under the floor
  *  line. `back` and `ahead`: covers either side of it, enough for a 21:9 screen. */
-const SPOT = { x: -44, caseH: 16, gap: 1.8, foot: 21, back: 7, ahead: 14 };
+export const SPOT = { x: -44, caseH: 16, gap: 1.8, foot: 21, back: 7, ahead: 14 };
 /** Degrees of turn per percent of right stick: 25° at full tilt. */
 const TILT = 0.25;
 
@@ -165,7 +165,6 @@ export function span(focused: number, layout: StageLayout, anchor = focused): [n
     const col = Math.floor(anchor / WALL_ROWS);
     return [Math.max(0, (col - WALL_SPAN) * WALL_ROWS), (col + WALL_SPAN + 1) * WALL_ROWS];
   }
-  if (layout === "spotlight") return [Math.max(0, focused - SPOT.back), focused + SPOT.ahead + 1];
   const back = layout === "shelf" ? 1 : COVER_SPAN;
   return [Math.max(0, focused - back), focused + (layout === "shelf" ? SHELF_SPAN : COVER_SPAN) + 1];
 }

@@ -5,7 +5,7 @@
   import { onMount, type Snippet } from "svelte";
   import { fade, fly } from "svelte/transition";
   import { artUrl, type Motion } from "./agent";
-  import { Drag, type Layout, type Spot } from "./grid";
+  import { Drag, strip, type Layout, type Spot } from "./grid";
   import {
     caseKey,
     featuredWhy,
@@ -19,7 +19,7 @@
     type GameTile,
     type Line,
   } from "./library";
-  import { FEATURED_PLACE, ROWS, ROWS_LOW, Stage, place, placeFlat, placeRows, span, spanFlat, type Flat, type Item, type RowsGrid } from "./stage";
+  import { FEATURED_PLACE, ROWS, ROWS_LOW, SPOT, Stage, place, placeFlat, placeRows, span, spanFlat, type Flat, type Item, type RowsGrid } from "./stage";
   import { playTrailer } from "./trailer";
 
   type Props = {
@@ -33,6 +33,8 @@
     onpick: (index: number, line?: string) => void;
     /** The wall's middle column (as a case index); the focus's when not given. */
     anchor?: number;
+    /** Spotlight: rounds of its loop so far. */
+    lap?: number;
     /** Desktop's flat wall, scrolled to row `top`. */
     flat: Flat;
     top: number;
@@ -98,6 +100,7 @@
     onhover,
     ondrag,
     anchor,
+    lap = 0,
     flat,
     top,
     rows,
@@ -160,8 +163,11 @@
   });
 
   const tile = $derived((rows ? rows.lines[rows.at.line]?.tiles[rows.at.col] : tiles[focused]) as GameTile | undefined);
-  /** The focused case (in Rows a game can have more than one). */
-  const tileKey = $derived(rows && tile ? caseKey(rows.lines[rows.at.line], tile) : tile?.id);
+  /** A game's case in round `lap` of Spotlight's loop; in the first the same as in the other layouts. */
+  const lapKey = (lap: number, tile: GameTile) => (lap ? `${lap}/${tile.id}` : tile.id);
+  const slots = $derived(layout === "spotlight" ? strip(focused, lap, tiles.length, SPOT.back, SPOT.ahead) : []);
+  /** The focused case (in Rows and Spotlight a game can have more than one). */
+  const tileKey = $derived(rows && tile ? caseKey(rows.lines[rows.at.line], tile) : layout === "spotlight" && tile ? lapKey(lap, tile) : tile?.id);
   /** The case that shows game `id`'s details or disc. */
   const caseOf = (id: string | undefined) => (id !== undefined && id === tile?.id ? tileKey : id);
 
@@ -186,11 +192,16 @@
     });
   }
 
-  const range = $derived(layout === "rows" ? [0, 0] : layout === "desktop" ? spanFlat(top, flat) : span(focused, layout, anchor ?? focused));
+  const range = $derived(layout === "rows" || layout === "spotlight" ? [0, 0] : layout === "desktop" ? spanFlat(top, flat) : span(focused, layout, anchor ?? focused));
   $effect(() => {
     const [lo, hi] = range;
     const placed = rows
       ? rowItems(rows)
+      : layout === "spotlight"
+      ? slots.map(({ index, lap, d }) => {
+          const tile = tiles[index];
+          return { tile, key: lapKey(lap, tile), focused: d === 0, place: place(d, 0, layout) };
+        })
       : tiles.slice(lo, hi).map((tile, j) => {
           const i = lo + j;
           return {
@@ -305,7 +316,8 @@
   /** Tell `then` which game (and row) the case `key` is. */
   function to(key: string, then?: (index: number, line?: string) => void) {
     const line = rows?.lines.find((l) => l.tiles.some((t) => caseKey(l, t) === key));
-    const i = tiles.findIndex((t) => (line ? caseKey(line, t) : t.id) === key);
+    const slot = slots.find((s) => lapKey(s.lap, tiles[s.index]) === key);
+    const i = slot?.index ?? tiles.findIndex((t) => (line ? caseKey(line, t) : t.id) === key);
     if (i >= 0) then?.(i, line?.id);
   }
 
