@@ -5,7 +5,7 @@ use windows::Win32::UI::WindowsAndMessaging::WM_APP;
 
 use crate::OskInput;
 
-/// Show the keyboard.
+/// Show the keyboard; `wParam` is the text field to stay clear of ([`encode_field`]) or 0.
 pub const WM_OSK_SHOW: u32 = WM_APP + 1;
 /// Hide the keyboard.
 pub const WM_OSK_HIDE: u32 = WM_APP + 2;
@@ -22,6 +22,17 @@ pub const PADS: [PadStyle; 4] = [
     PadStyle::Nintendo,
     PadStyle::SteamDeck,
 ];
+
+/// A field's top and bottom in one `wParam`.
+pub fn encode_field(top: i32, bottom: i32) -> usize {
+    ((u64::from(top as u32) << 32) | u64::from(bottom as u32)) as usize
+}
+
+/// The top and bottom of [`encode_field`]; `None` for 0.
+pub fn decode_field(wparam: usize) -> Option<(i32, i32)> {
+    let field = wparam as u64;
+    (field != 0).then_some(((field >> 32) as i32, field as i32))
+}
 
 const ORDER: [OskInput; 11] = [
     OskInput::Up,

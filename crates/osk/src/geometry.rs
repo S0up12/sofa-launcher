@@ -128,10 +128,19 @@ impl Metrics {
         ((self.cell_h - self.gap) as f32 * 0.45).round().max(8.0) as i32
     }
 
-    /// Window rectangle: bottom centre of `work`, `margin` above its bottom edge.
-    pub fn place(&self, work: PxRect) -> PxRect {
+    /// Window rectangle: bottom centre of `work`, `margin` above its bottom edge. At the top
+    /// instead if it would cover `field` (top, bottom) there and not here.
+    pub fn place(&self, work: PxRect, field: Option<(i32, i32)>) -> PxRect {
         let left = work.left + (work.width() - self.width) / 2;
-        let bottom = work.bottom - self.margin;
+        let mut bottom = work.bottom - self.margin;
+        let at_top = work.top + self.margin + self.height;
+        if let Some((top, end)) = field
+            && end > bottom - self.height
+            && top < bottom
+            && top >= at_top
+        {
+            bottom = at_top;
+        }
         PxRect {
             left,
             top: bottom - self.height,
@@ -182,11 +191,18 @@ mod tests {
             right: 3840,
             bottom: 1040,
         };
-        let r = m.place(work);
+        let r = m.place(work, None);
         assert_eq!(r.width(), m.width);
         assert_eq!(r.height(), m.height);
         assert_eq!(r.left - work.left, work.right - r.right);
         assert_eq!(r.bottom, 1040 - m.margin);
+
+        // A chat box at the bottom stays in view; a field above, one on the taskbar and one
+        // that fills the screen change nothing.
+        assert_eq!(m.place(work, Some((960, 1000))).top, m.margin);
+        for field in [(100, 140), (1045, 1075), (50, 1000)] {
+            assert_eq!(m.place(work, Some(field)), r);
+        }
     }
 
     #[test]

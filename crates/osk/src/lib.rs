@@ -104,6 +104,13 @@ impl OskHandle {
         self.shared.post(msg::WM_OSK_SHOW, 0);
     }
 
+    /// Shows the keyboard at the bottom, or at the top if it would cover a text field between
+    /// these screen heights.
+    pub fn show_clear_of(&self, top: i32, bottom: i32) {
+        self.shared
+            .post(msg::WM_OSK_SHOW, msg::encode_field(top, bottom));
+    }
+
     /// Hides the keyboard.
     pub fn hide(&self) {
         self.shared.post(msg::WM_OSK_HIDE, 0);

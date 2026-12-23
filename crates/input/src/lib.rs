@@ -80,6 +80,8 @@ pub enum InputEvent {
     Guide,
     /// A binding or combo asked for the on-screen keyboard.
     ToggleKeyboard,
+    /// The controller mouse finished a left click.
+    Clicked,
     /// A binding or combo asked for the launcher.
     OpenShell,
     ControllerConnected {
