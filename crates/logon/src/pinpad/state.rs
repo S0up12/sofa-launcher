@@ -159,6 +159,12 @@ impl Pinpad {
                         Key::Backspace => Action::Backspace,
                         Key::Submit => Action::Submit,
                     }),
+                    // Back: a digit, and with none left out of the pad.
+                    Face::East if self.digits == 0 => {
+                        self.visible = false;
+                        self.mods.clear();
+                        vec![Effect::Hide]
+                    }
                     Face::East => self.emit(Action::Backspace),
                     Face::West | Face::North => Vec::new(),
                 },
@@ -290,6 +296,19 @@ mod tests {
     }
 
     #[test]
+    fn b_deletes_and_then_closes() {
+        let mut p = Pinpad::default();
+        press(&mut p, Button::Guide);
+        press(&mut p, Button::Face(Face::South));
+        assert_eq!(
+            keys(&press(&mut p, Button::Face(Face::East))),
+            [Action::Backspace]
+        );
+        assert_eq!(press(&mut p, Button::Face(Face::East)), vec![Effect::Hide]);
+        assert!(!p.visible());
+    }
+
+    #[test]
     fn navigate_and_press() {
         let mut p = Pinpad::default();
         press(&mut p, Button::Guide);
@@ -297,10 +316,6 @@ mod tests {
         let fx = press(&mut p, Button::Face(Face::South));
         assert_eq!(fx, vec![Effect::Key(Action::Digit(2)), Effect::Redraw]);
         assert_eq!(p.view().digits, 1);
-        assert_eq!(
-            keys(&press(&mut p, Button::Face(Face::East))),
-            vec![Action::Backspace]
-        );
         assert_eq!(
             keys(&press(&mut p, Button::Face(Face::East))),
             vec![Action::Backspace]
