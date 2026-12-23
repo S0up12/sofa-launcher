@@ -17,7 +17,7 @@
       </ul>
     </div>
     <p class="legal">Not affiliated with Valve, Microsoft, Sony, Epic Games or GOG. All trademarks belong to their owners.</p>
-    <p class="legal">&copy; 2026 sofa. Free and open source.</p>
+    <p class="legal">&copy; 2026 sofa. Free and open source. Hosted on <a href={links.netlify}>Netlify</a>.</p>
   </div>
 </footer>
 
@@ -29,4 +29,5 @@
   ul { display: flex; flex-wrap: wrap; gap: 0.5rem; list-style: none; margin: 0; padding: 0; }
   ul a { display: inline-flex; align-items: center; min-height: 44px; padding-inline: 0.75rem; color: var(--ink); }
   .legal { margin: 0.25rem 0; font-size: 0.85rem; color: var(--ink-muted); }
+  .legal a { color: inherit; }
 </style>
