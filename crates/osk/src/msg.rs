@@ -1,5 +1,6 @@
 //! Private window messages the handle posts to the UI thread, and the `OskInput` wire code.
 
+use sofa_core::settings::PadStyle;
 use windows::Win32::UI::WindowsAndMessaging::WM_APP;
 
 use crate::OskInput;
@@ -12,6 +13,15 @@ pub const WM_OSK_HIDE: u32 = WM_APP + 2;
 pub const WM_OSK_TOGGLE: u32 = WM_APP + 3;
 /// Gamepad input; `wParam` is [`encode`]d.
 pub const WM_OSK_INPUT: u32 = WM_APP + 4;
+/// Which controller buttons to draw; `wParam` is the `PadStyle`'s place in [`PADS`].
+pub const WM_OSK_PAD: u32 = WM_APP + 5;
+
+pub const PADS: [PadStyle; 4] = [
+    PadStyle::Xbox,
+    PadStyle::Playstation,
+    PadStyle::Nintendo,
+    PadStyle::SteamDeck,
+];
 
 const ORDER: [OskInput; 11] = [
     OskInput::Up,

@@ -504,23 +504,6 @@ fn decide_input(input: &InputEvent, s: Snapshot) -> Vec<Action> {
     }
 }
 
-/// Which button glyphs a pad (by its SDL name) has, so the launcher draws ✕ ○ △ □ or Nintendo's
-/// swapped A/B. Anything else is drawn as Xbox.
-// shortcut: name match covers SDL's usual names, switch to SDL_GetGamepadType if a pad is missed.
-fn pad_style(name: &str) -> PadStyle {
-    let name = name.to_ascii_lowercase();
-    let has = |keys: &[&str]| keys.iter().any(|k| name.contains(k));
-    if has(&["dualsense", "dualshock", "ps3", "ps4", "ps5", "playstation"]) {
-        PadStyle::Playstation
-    } else if has(&["nintendo", "switch", "joy-con", "joycon", "pro controller"]) {
-        PadStyle::Nintendo
-    } else if has(&["steam deck"]) {
-        PadStyle::SteamDeck
-    } else {
-        PadStyle::Xbox
-    }
-}
-
 /// Actions to run once at start-up (the agent starts at logon via the Run key). The
 /// library is always rescanned so it is fresh when the shell opens.
 pub fn startup_actions(settings: &Settings) -> Vec<Action> {
@@ -1109,7 +1092,7 @@ impl Dispatcher {
             AgentEvent::TvToken(token) => self.remember_tv_token(&token.0),
             AgentEvent::Input(InputEvent::ControllerConnected { name }) => {
                 tracing::info!(name, "controller connected");
-                self.pad_style = pad_style(name);
+                self.pad_style = PadStyle::from_name(name);
                 self.pads += 1;
             }
             AgentEvent::Input(InputEvent::ControllerDisconnected { name }) => {
@@ -2139,7 +2122,10 @@ impl Dispatcher {
                 }
             }
             Action::ToggleOsk => match &self.engines.osk {
-                Some(osk) => osk.toggle(),
+                Some(osk) => {
+                    osk.set_pad(self.settings.ui.glyphs.unwrap_or(self.pad_style));
+                    osk.toggle();
+                }
                 None => tracing::warn!("on-screen keyboard is not available"),
             },
             Action::Osk(input) => {
@@ -2740,30 +2726,6 @@ mod tests {
     }
 
     #[test]
-    fn pad_style_follows_the_connected_controller() {
-        assert_eq!(
-            pad_style("DualSense Wireless Controller"),
-            PadStyle::Playstation
-        );
-        assert_eq!(pad_style("PS4 Controller"), PadStyle::Playstation);
-        assert_eq!(
-            pad_style("Nintendo Switch Pro Controller"),
-            PadStyle::Nintendo
-        );
-        assert_eq!(pad_style("Xbox Series X Controller"), PadStyle::Xbox);
-        assert_eq!(pad_style("8BitDo Pro 2"), PadStyle::Xbox);
-        assert_eq!(pad_style("Steam Deck Controller"), PadStyle::SteamDeck);
-        let connected = AgentEvent::Input(InputEvent::ControllerConnected {
-            name: "DualSense Wireless Controller".into(),
-        });
-        assert_eq!(decide(&connected, FULL_IDLE), vec![]);
-        assert_eq!(
-            decide(&connected, snap(ShellMode::Full, true, true)),
-            vec![Action::SendPad]
-        );
-    }
-
-    #[test]
     fn osk_takes_nav_and_buttons_while_visible() {
         let d = |e| decide(&AgentEvent::Input(e), OSK_UP);
         assert_eq!(
@@ -3212,6 +3174,18 @@ mod tests {
         };
         assert_eq!(s.tick(at(5), up), SessionStep::Front);
         assert!(s.running);
+    }
+
+    #[test]
+    fn a_connected_controller_is_told_to_the_open_launcher() {
+        let connected = AgentEvent::Input(InputEvent::ControllerConnected {
+            name: "DualSense Wireless Controller".into(),
+        });
+        assert_eq!(decide(&connected, FULL_IDLE), vec![]);
+        assert_eq!(
+            decide(&connected, snap(ShellMode::Full, true, true)),
+            vec![Action::SendPad]
+        );
     }
 
     #[test]

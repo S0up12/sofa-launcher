@@ -180,6 +180,25 @@ pub enum PadStyle {
     SteamDeck,
 }
 
+impl PadStyle {
+    /// By a pad's SDL name, so ✕ ○ △ □ or Nintendo's swapped A/B are drawn. Anything else is
+    /// drawn as Xbox.
+    // shortcut: name match covers SDL's usual names, switch to SDL_GetGamepadType if a pad is missed.
+    pub fn from_name(name: &str) -> Self {
+        let name = name.to_ascii_lowercase();
+        let has = |keys: &[&str]| keys.iter().any(|k| name.contains(k));
+        if has(&["dualsense", "dualshock", "ps3", "ps4", "ps5", "playstation"]) {
+            Self::Playstation
+        } else if has(&["nintendo", "switch", "joy-con", "joycon", "pro controller"]) {
+            Self::Nintendo
+        } else if has(&["steam deck"]) {
+            Self::SteamDeck
+        } else {
+            Self::Xbox
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HintBar {
@@ -728,6 +747,28 @@ fn yes() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pad_style_follows_the_connected_controller() {
+        assert_eq!(
+            PadStyle::from_name("DualSense Wireless Controller"),
+            PadStyle::Playstation
+        );
+        assert_eq!(PadStyle::from_name("PS4 Controller"), PadStyle::Playstation);
+        assert_eq!(
+            PadStyle::from_name("Nintendo Switch Pro Controller"),
+            PadStyle::Nintendo
+        );
+        assert_eq!(
+            PadStyle::from_name("Xbox Series X Controller"),
+            PadStyle::Xbox
+        );
+        assert_eq!(PadStyle::from_name("8BitDo Pro 2"), PadStyle::Xbox);
+        assert_eq!(
+            PadStyle::from_name("Steam Deck Controller"),
+            PadStyle::SteamDeck
+        );
+    }
 
     #[test]
     fn window_setting_and_place_are_set_from_a_file_without_them() {

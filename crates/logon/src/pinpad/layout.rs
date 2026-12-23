@@ -34,12 +34,12 @@ impl Layout {
             cell: s(88),
             gap: s(12),
             pad: s(24),
-            header: s(56),
-            footer: s(32),
-            dot: s(14),
+            header: s(64),
+            footer: s(36),
+            dot: s(12),
             radius: s(14),
             key_font: s(34),
-            hint_font: s(14),
+            hint_font: s(18),
         }
     }
 

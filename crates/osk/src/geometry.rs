@@ -73,7 +73,7 @@ impl Metrics {
             height: 2 * pad + rows * cell_h,
             pad,
             gap: px(6.0).max(1),
-            radius: px(8.0),
+            radius: px(10.0),
             margin: px(24.0),
             cell_w,
             cell_h,

@@ -1,8 +1,8 @@
 //! The keyboard window: a top-most, non-activating layered popup on its own UI thread.
 //!
 //! All mutable UI state lives in a thread-local on the UI thread. Win32 calls that can send
-//! messages back into the window procedure (`SetWindowPos`, `ShowWindow`, `SetWindowRgn`,
-//! `BeginPaint`) are made while that state is *not* borrowed, and the window procedure uses
+//! messages back into the window procedure (`SetWindowPos`, `ShowWindow`,
+//! `UpdateLayeredWindow`) are made while that state is *not* borrowed, and the window procedure uses
 //! `try_borrow` so a re-entrant message can never panic across the FFI boundary.
 
 use std::cell::RefCell;
@@ -11,13 +11,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::SyncSender;
 
+use sofa_core::settings::PadStyle;
+use sofa_draw::Painter;
 use windows::Win32::Foundation::{
-    COLORREF, ERROR_CLASS_ALREADY_EXISTS, HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM,
+    ERROR_CLASS_ALREADY_EXISTS, HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM,
 };
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, CreateRoundRectRgn, EndPaint, GetMonitorInfoW, HMONITOR, InvalidateRect,
-    MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
-    MonitorFromWindow, PAINTSTRUCT, SetWindowRgn,
+    GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY, MONITORINFO,
+    MonitorFromPoint, MonitorFromWindow,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{
@@ -27,12 +28,11 @@ use windows::Win32::UI::HiDpi::{
 use windows::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetForegroundWindow, GetMessageW,
-    HWND_TOPMOST, IDC_ARROW, KillTimer, LWA_ALPHA, LoadCursorW, MA_NOACTIVATE, MSG,
-    PostQuitMessage, RegisterClassExW, SW_HIDE, SWP_NOACTIVATE, SWP_SHOWWINDOW,
-    SetLayeredWindowAttributes, SetTimer, SetWindowPos, ShowWindow, TranslateMessage, WM_DESTROY,
-    WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
-    WM_PAINT, WM_TIMER, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_POPUP,
+    HWND_TOPMOST, IDC_ARROW, KillTimer, LoadCursorW, MA_NOACTIVATE, MSG, PostQuitMessage,
+    RegisterClassExW, SW_HIDE, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetTimer, SetWindowPos, ShowWindow,
+    TranslateMessage, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_LBUTTONDOWN,
+    WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_TIMER, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::{PCWSTR, w};
 
@@ -40,14 +40,12 @@ use crate::OskError;
 use crate::OskInput;
 use crate::geometry::{Metrics, PxRect};
 use crate::layout::Focus;
-use crate::msg::{WM_OSK_HIDE, WM_OSK_INPUT, WM_OSK_SHOW, WM_OSK_TOGGLE, decode};
+use crate::msg::{PADS, WM_OSK_HIDE, WM_OSK_INPUT, WM_OSK_PAD, WM_OSK_SHOW, WM_OSK_TOGGLE, decode};
 use crate::paint::{self, View};
 use crate::state::{KeyOut, OskState};
 use crate::typing;
 
 const CLASS_NAME: PCWSTR = w!("sofa-osk");
-/// Window opacity (0-255).
-const ALPHA: u8 = 235;
 /// `WM_MOUSELEAVE` (lives in `Win32_UI_Controls`, not worth a feature for one constant).
 const WM_MOUSELEAVE: u32 = 0x02A3;
 /// Timer that clears the pressed-key flash.
@@ -56,6 +54,8 @@ const PRESS_FLASH_MS: u32 = 120;
 
 /// UI-thread state.
 struct Ui {
+    painter: Painter,
+    pad: PadStyle,
     state: OskState,
     metrics: Metrics,
     visible: Arc<AtomicBool>,
@@ -95,8 +95,11 @@ pub(crate) fn run(
     unsafe {
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
-    let hwnd = match create_window() {
-        Ok(h) => h,
+    let made = Painter::new()
+        .map_err(OskError::Window)
+        .and_then(|painter| Ok((painter, create_window()?)));
+    let (painter, hwnd) = match made {
+        Ok(made) => made,
         Err(e) => {
             let _ = ready.send(Err(e));
             return;
@@ -113,6 +116,8 @@ pub(crate) fn run(
     );
     UI.with(|cell| {
         *cell.borrow_mut() = Some(Ui {
+            painter,
+            pad: PadStyle::default(),
             state,
             metrics,
             visible,
@@ -171,8 +176,6 @@ fn create_window() -> Result<HWND, OskError> {
             None,
         )
         .map_err(OskError::Window)?;
-        SetLayeredWindowAttributes(hwnd, COLORREF(0), ALPHA, LWA_ALPHA)
-            .map_err(OskError::Window)?;
         Ok(hwnd)
     }
 }
@@ -215,10 +218,28 @@ fn target_monitor() -> (PxRect, u32) {
     }
 }
 
-fn invalidate(hwnd: HWND) {
-    // SAFETY: `hwnd` is our window; no erase, so nothing is sent synchronously.
-    unsafe {
-        let _ = InvalidateRect(Some(hwnd), None, false);
+/// Draws the keyboard as it is now, at `at` or where it is.
+fn redraw(hwnd: HWND, at: Option<(i32, i32)>) {
+    let frame = with_ui(|ui| {
+        paint::frame(
+            &ui.painter,
+            &View {
+                state: &ui.state,
+                metrics: &ui.metrics,
+                hover: ui.hover,
+                pressed: ui.pressed,
+                pad: ui.gamepad.then_some(ui.pad),
+            },
+        )
+    });
+    // Put up while the state is not borrowed.
+    let shown = match frame {
+        Some(Ok(frame)) => frame.present(hwnd, at),
+        Some(Err(e)) => Err(e),
+        None => Ok(()),
+    };
+    if let Err(e) = shown {
+        tracing::warn!("osk: drawing failed: {e}");
     }
 }
 
@@ -226,7 +247,7 @@ fn invalidate(hwnd: HWND) {
 /// activating it. Fires `on_visibility(true)` if it was hidden.
 fn show(hwnd: HWND) {
     let (work, dpi) = target_monitor();
-    let Some((rect, radius, became_visible, cb)) = with_ui(|ui| {
+    let Some((rect, became_visible, cb)) = with_ui(|ui| {
         ui.metrics = Metrics::new(
             work.width(),
             work.height(),
@@ -240,22 +261,13 @@ fn show(hwnd: HWND) {
             ui.pressed = None;
             ui.gamepad = true;
         }
-        (
-            ui.metrics.place(work),
-            ui.metrics.radius,
-            !was,
-            ui.on_visibility.clone(),
-        )
+        (ui.metrics.place(work), !was, ui.on_visibility.clone())
     }) else {
         return;
     };
-    // SAFETY: our window; the region handle is owned by the system after SetWindowRgn.
+    redraw(hwnd, Some((rect.left, rect.top)));
+    // SAFETY: our window.
     unsafe {
-        let d = 4 * radius;
-        let rgn = CreateRoundRectRgn(0, 0, rect.width() + 1, rect.height() + 1, d, d);
-        if !rgn.is_invalid() {
-            SetWindowRgn(hwnd, Some(rgn), false);
-        }
         if let Err(e) = SetWindowPos(
             hwnd,
             Some(HWND_TOPMOST),
@@ -268,7 +280,6 @@ fn show(hwnd: HWND) {
             tracing::warn!("osk: SetWindowPos failed: {e}");
         }
     }
-    invalidate(hwnd);
     if became_visible {
         tracing::debug!(?rect, dpi, "osk: shown");
         cb(true);
@@ -303,7 +314,7 @@ fn toggle(hwnd: HWND) {
 
 /// Repaints, arms the press flash if needed, types the outputs and handles `Close`.
 fn deliver(hwnd: HWND, outs: Vec<KeyOut>, flash: bool) {
-    invalidate(hwnd);
+    redraw(hwnd, None);
     if flash {
         // SAFETY: our window; replaces any running flash timer.
         unsafe {
@@ -380,7 +391,7 @@ fn on_mouse_move(hwnd: HWND, lp: LPARAM) {
         }
     }
     if changed {
-        invalidate(hwnd);
+        redraw(hwnd, None);
     }
 }
 
@@ -390,7 +401,7 @@ fn on_mouse_leave(hwnd: HWND) {
         ui.hover.take().is_some()
     }) == Some(true)
     {
-        invalidate(hwnd);
+        redraw(hwnd, None);
     }
 }
 
@@ -400,35 +411,7 @@ fn on_timer(hwnd: HWND) {
         let _ = KillTimer(Some(hwnd), TIMER_PRESS);
     }
     if with_ui(|ui| ui.pressed.take().is_some()) == Some(true) {
-        invalidate(hwnd);
-    }
-}
-
-fn on_paint(hwnd: HWND) {
-    let mut ps = PAINTSTRUCT::default();
-    // SAFETY: BeginPaint/EndPaint pair on our window inside WM_PAINT; the UI state is only
-    // borrowed between them, after BeginPaint has sent any synchronous messages.
-    unsafe {
-        let hdc = BeginPaint(hwnd, &mut ps);
-        if !hdc.is_invalid() {
-            UI.with(|cell| {
-                if let Ok(ui) = cell.try_borrow()
-                    && let Some(ui) = ui.as_ref()
-                {
-                    paint::draw(
-                        hdc,
-                        &View {
-                            state: &ui.state,
-                            metrics: &ui.metrics,
-                            hover: ui.hover,
-                            pressed: ui.pressed,
-                            show_focus: ui.gamepad,
-                        },
-                    );
-                }
-            });
-        }
-        let _ = EndPaint(hwnd, &ps);
+        redraw(hwnd, None);
     }
 }
 
@@ -450,11 +433,6 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
     match msg {
         // Clicks must never take focus from the app being typed into.
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
-        WM_ERASEBKGND => LRESULT(1),
-        WM_PAINT => {
-            on_paint(hwnd);
-            LRESULT(0)
-        }
         WM_LBUTTONDOWN => {
             on_click(hwnd, lp);
             LRESULT(0)
@@ -487,6 +465,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             if let Some(input) = decode(wp.0) {
                 on_input(hwnd, input);
             }
+            LRESULT(0)
+        }
+        WM_OSK_PAD => {
+            with_ui(|ui| ui.pad = PADS.get(wp.0).copied().unwrap_or_default());
             LRESULT(0)
         }
         // We size ourselves for the target monitor on every show, so ignore the suggestion.

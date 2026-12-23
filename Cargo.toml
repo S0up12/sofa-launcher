@@ -7,6 +7,7 @@ members = [
     "crates/tv",
     "crates/input",
     "crates/osk",
+    "crates/draw",
     "crates/shell/src-tauri",
     "crates/setup",
 ]

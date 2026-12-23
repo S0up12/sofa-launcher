@@ -1,40 +1,21 @@
-//! Double-buffered GDI drawing of the keyboard, plus the pure colour rules it uses.
+//! Draws the keyboard in the launcher's look, plus the pure rules for a key's colours.
 
-use windows::Win32::Foundation::{COLORREF, RECT};
-use windows::Win32::Graphics::Gdi::{
-    BitBlt, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateCompatibleBitmap, CreateCompatibleDC,
-    CreateFontW, DC_BRUSH, DC_PEN, DEFAULT_CHARSET, DT_CENTER, DT_NOPREFIX, DT_SINGLELINE,
-    DT_VCENTER, DeleteDC, DeleteObject, DrawTextW, FW_NORMAL, FW_SEMIBOLD, FillRect,
-    GetStockObject, HBRUSH, HDC, HFONT, OUT_DEFAULT_PRECIS, RoundRect, SRCCOPY, SelectObject,
-    SetBkMode, SetDCBrushColor, SetDCPenColor, SetTextColor, TRANSPARENT,
-};
-use windows::core::{PCWSTR, w};
+use sofa_core::settings::PadStyle;
+use sofa_draw::icons::{self, PadButton};
+use sofa_draw::theme::{self, Color};
+use sofa_draw::{Align, Frame, MEDIUM, Painter, Rect};
 
 use crate::geometry::{Metrics, PxRect};
 use crate::layout::{Focus, KeyAction};
-use crate::state::{OskState, Shift};
-
-/// A colour as 0xRRGGBB.
-pub type Rgb = u32;
-
-const BACKGROUND: Rgb = 0x161616;
-const KEY: Rgb = 0x2C2C2C;
-const KEY_SPECIAL: Rgb = 0x3A3A3A;
-const KEY_HOVER: Rgb = 0x4C4C4C;
-const KEY_PRESSED: Rgb = 0x7A7A7A;
-const ACCENT: Rgb = 0x0067C0;
-const ACCENT_LIGHT: Rgb = 0x60CDFF;
-const CAPS_FILL: Rgb = 0x1B3A57;
-const TEXT: Rgb = 0xF2F2F2;
-const TEXT_DIM: Rgb = 0xC8C8C8;
+use crate::state::{Label, OskState, Shift};
 
 /// Colours of one key.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct KeyStyle {
-    pub fill: Rgb,
-    pub text: Rgb,
-    /// Focus ring colour, drawn as a border.
-    pub ring: Option<Rgb>,
+    pub fill: Color,
+    pub ink: Color,
+    /// Drawn with the launcher's focus line.
+    pub ring: bool,
 }
 
 /// Per-key visual flags.
@@ -48,35 +29,38 @@ pub struct KeyFlags {
 /// Colours for a key given its action, the shift state and its flags.
 /// Priority: pressed > focused > hovered > shift indicator > base.
 pub fn key_style(action: KeyAction, shift: Shift, f: KeyFlags) -> KeyStyle {
-    let special = !matches!(action, KeyAction::Char(_));
-    let mut style = KeyStyle {
-        fill: if special { KEY_SPECIAL } else { KEY },
-        text: if special { TEXT_DIM } else { TEXT },
-        ring: None,
+    let (mut fill, mut ink) = match action {
+        KeyAction::Char(_) => (theme::KEY, theme::INK),
+        KeyAction::Shift if shift != Shift::Off => (theme::KEY_HOVER, theme::FOCUS),
+        _ => (theme::KEY_QUIET, theme::INK_MUTED),
     };
-    if action == KeyAction::Shift {
-        match shift {
-            Shift::Off => {}
-            Shift::OneShot => style.text = ACCENT_LIGHT,
-            Shift::Caps => {
-                style.fill = CAPS_FILL;
-                style.text = ACCENT_LIGHT;
-            }
-        }
-    }
     if f.hovered {
-        style.fill = KEY_HOVER;
+        fill = theme::KEY_HOVER;
     }
     if f.focused {
-        style.fill = ACCENT;
-        style.text = TEXT;
-        style.ring = Some(ACCENT_LIGHT);
+        (fill, ink) = (theme::SPOTLIGHT, theme::FOCUS);
     }
     if f.pressed {
-        style.fill = KEY_PRESSED;
-        style.text = TEXT;
+        (fill, ink) = (theme::FOCUS, theme::STAGE);
     }
-    style
+    KeyStyle {
+        fill,
+        ink,
+        ring: f.focused,
+    }
+}
+
+/// The controller button that does the same as a key from anywhere on the keyboard.
+fn shortcut(action: KeyAction) -> Option<PadButton> {
+    Some(match action {
+        KeyAction::Shift => PadButton::LeftStick,
+        KeyAction::Symbols => PadButton::Select,
+        KeyAction::Space => PadButton::North,
+        KeyAction::Backspace => PadButton::West,
+        KeyAction::Enter => PadButton::Start,
+        KeyAction::Close => PadButton::East,
+        _ => return None,
+    })
 }
 
 /// Everything the painter needs for one frame.
@@ -85,245 +69,142 @@ pub struct View<'a> {
     pub metrics: &'a Metrics,
     pub hover: Option<Focus>,
     pub pressed: Option<Focus>,
-    /// Draw the gamepad focus highlight.
-    pub show_focus: bool,
+    /// The controller in use: draw the focus and its buttons. `None`: the mouse is.
+    pub pad: Option<PadStyle>,
 }
 
-fn color(rgb: Rgb) -> COLORREF {
-    // COLORREF is 0x00BBGGRR.
-    COLORREF(((rgb & 0xFF) << 16) | (rgb & 0xFF00) | ((rgb >> 16) & 0xFF))
+fn rect(r: PxRect) -> Rect {
+    Rect::new(
+        r.left as f32,
+        r.top as f32,
+        r.width() as f32,
+        r.height() as f32,
+    )
 }
 
-fn rect(r: PxRect) -> RECT {
-    RECT {
-        left: r.left,
-        top: r.top,
-        right: r.right,
-        bottom: r.bottom,
-    }
-}
-
-/// GDI fonts for one frame, deleted on drop.
-struct Fonts {
-    text: HFONT,
-    symbol: HFONT,
-}
-
-impl Fonts {
-    fn new(px: i32) -> Self {
-        let make = |face: PCWSTR, weight: u32| {
-            // SAFETY: plain font creation; a null HFONT just falls back to the DC's font.
-            unsafe {
-                CreateFontW(
-                    -px,
-                    0,
-                    0,
-                    0,
-                    weight as i32,
-                    0,
-                    0,
-                    0,
-                    DEFAULT_CHARSET,
-                    OUT_DEFAULT_PRECIS,
-                    CLIP_DEFAULT_PRECIS,
-                    CLEARTYPE_QUALITY,
-                    0,
-                    face,
-                )
-            }
-        };
-        Self {
-            text: make(w!("Segoe UI"), FW_NORMAL.0),
-            symbol: make(w!("Segoe UI Symbol"), FW_SEMIBOLD.0),
-        }
-    }
-}
-
-impl Drop for Fonts {
-    fn drop(&mut self) {
-        // SAFETY: the fonts are ours and no longer selected into any DC when this runs.
-        unsafe {
-            let _ = DeleteObject(self.text.into());
-            let _ = DeleteObject(self.symbol.into());
-        }
-    }
-}
-
-/// Draws a frame into `hdc` through an off-screen bitmap (no flicker).
-pub fn draw(hdc: HDC, view: &View) {
-    let (w, h) = (view.metrics.width, view.metrics.height);
-    // SAFETY: every GDI object created here is selected out and deleted before returning.
-    unsafe {
-        let mem = CreateCompatibleDC(Some(hdc));
-        if mem.is_invalid() {
-            return;
-        }
-        let bmp = CreateCompatibleBitmap(hdc, w, h);
-        if bmp.is_invalid() {
-            let _ = DeleteDC(mem);
-            return;
-        }
-        let old_bmp = SelectObject(mem, bmp.into());
-        draw_keys(mem, view);
-        let _ = BitBlt(hdc, 0, 0, w, h, Some(mem), 0, 0, SRCCOPY);
-        SelectObject(mem, old_bmp);
-        let _ = DeleteObject(bmp.into());
-        let _ = DeleteDC(mem);
-    }
-}
-
-/// Background plus every key of the current page.
-///
-/// # Safety
-/// `dc` must be a valid memory DC with a bitmap of the metrics' size selected.
-unsafe fn draw_keys(dc: HDC, view: &View) {
-    let m = view.metrics;
-    let state = view.state;
-    let fonts = Fonts::new(m.font_px());
-    // SAFETY: caller guarantees `dc`; stock objects need no cleanup; fonts are restored below.
-    unsafe {
-        let dc_brush = GetStockObject(DC_BRUSH);
-        SetDCBrushColor(dc, color(BACKGROUND));
-        let full = RECT {
-            left: 0,
-            top: 0,
-            right: m.width,
-            bottom: m.height,
-        };
-        FillRect(dc, &full, HBRUSH(dc_brush.0));
-
-        let old_brush = SelectObject(dc, dc_brush);
-        let old_pen = SelectObject(dc, GetStockObject(DC_PEN));
-        let old_font = SelectObject(dc, fonts.text.into());
-        SetBkMode(dc, TRANSPARENT);
-
+pub fn frame(painter: &Painter, view: &View) -> windows::core::Result<Frame> {
+    let (m, state) = (view.metrics, view.state);
+    let (radius, size) = (m.radius as f32, m.font_px() as f32);
+    let line = (radius / 10.0).max(1.0);
+    painter.frame(m.width, m.height, |c| {
+        let all = Rect::new(0.0, 0.0, m.width as f32, m.height as f32);
+        c.panel(all, 2.0 * radius, line)?;
         let page = state.page();
-        let ring_w = (m.gap / 2).max(2);
-        let diameter = 2 * m.radius;
         for (r, row) in page.rows().iter().enumerate() {
-            for (c, key) in row.iter().enumerate() {
-                let f = Focus::new(r, c);
-                let Some(k) = m.key_rect(page, f) else {
+            for (col, key) in row.iter().enumerate() {
+                let at = Focus::new(r, col);
+                let Some(k) = m.key_rect(page, at).map(rect) else {
                     continue;
                 };
                 let flags = KeyFlags {
-                    focused: view.show_focus && state.focus() == f,
-                    hovered: view.hover == Some(f),
-                    pressed: view.pressed == Some(f),
+                    focused: view.pad.is_some() && state.focus() == at,
+                    hovered: view.hover == Some(at),
+                    pressed: view.pressed == Some(at),
                 };
                 let style = key_style(key.action, state.shift(), flags);
-                let mut inner = k;
-                if let Some(ring) = style.ring {
-                    SetDCBrushColor(dc, color(ring));
-                    SetDCPenColor(dc, color(ring));
-                    let _ = RoundRect(dc, k.left, k.top, k.right, k.bottom, diameter, diameter);
-                    inner = PxRect {
-                        left: k.left + ring_w,
-                        top: k.top + ring_w,
-                        right: k.right - ring_w,
-                        bottom: k.bottom - ring_w,
-                    };
+                c.fill(k, radius, style.fill);
+                if style.ring {
+                    c.outline(k, radius, 2.5 * line, theme::FOCUS);
                 }
-                SetDCBrushColor(dc, color(style.fill));
-                SetDCPenColor(dc, color(style.fill));
-                let d = (diameter - 2 * (inner.left - k.left)).max(2);
-                let _ = RoundRect(dc, inner.left, inner.top, inner.right, inner.bottom, d, d);
-
-                if key.action == KeyAction::Shift && state.shift() == Shift::Caps {
-                    // Caps-lock bar under the glyph.
-                    let bw = k.width() / 4;
-                    let bar = RECT {
-                        left: k.left + (k.width() - bw) / 2,
-                        top: k.bottom - m.gap - ring_w,
-                        right: k.left + (k.width() + bw) / 2,
-                        bottom: k.bottom - m.gap,
-                    };
-                    SetDCBrushColor(dc, color(ACCENT_LIGHT));
-                    FillRect(dc, &bar, HBRUSH(dc_brush.0));
-                }
-
-                let label = state.label(key);
-                SelectObject(
-                    dc,
-                    if label.symbol {
-                        fonts.symbol
-                    } else {
-                        fonts.text
+                match state.label(key) {
+                    Label::Icon(icon) => c.icon(icon, k.centre(size * 1.15), style.ink)?,
+                    Label::Text(text) => {
+                        // Words sit quieter than the letters to type.
+                        let size = if text.chars().count() > 1 {
+                            size * 0.8
+                        } else {
+                            size
+                        };
+                        c.text(&text, k, size, MEDIUM, style.ink, Align::Centre)?;
                     }
-                    .into(),
-                );
-                SetTextColor(dc, color(style.text));
-                let mut text: Vec<u16> = label.text.encode_utf16().collect();
-                let mut rc = rect(k);
-                DrawTextW(
-                    dc,
-                    &mut text,
-                    &mut rc,
-                    DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
-                );
+                }
+                if let (Some(pad), Some(button)) = (view.pad, shortcut(key.action)) {
+                    let (side, gap) = (k.h * 0.42, k.h * 0.05);
+                    let corner = Rect::new(k.x + k.w - side - gap, k.y + gap, side, side);
+                    c.icon(icons::pad(pad, button), corner, style.ink)?;
+                }
             }
         }
-
-        SelectObject(dc, old_font);
-        SelectObject(dc, old_pen);
-        SelectObject(dc, old_brush);
-    }
-    drop(fonts);
+        Ok(())
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn colorref_is_bgr() {
-        assert_eq!(color(0x112233).0, 0x332211);
-    }
+    use crate::OskInput;
 
     #[test]
     fn focus_beats_hover_and_press_beats_focus() {
-        let a = KeyAction::Char('a');
-        let hover = key_style(
-            a,
-            Shift::Off,
-            KeyFlags {
-                hovered: true,
-                ..Default::default()
-            },
-        );
-        assert_eq!(hover.fill, KEY_HOVER);
-        let both = KeyFlags {
+        let style = |f| key_style(KeyAction::Char('a'), Shift::Off, f);
+        let hovered = KeyFlags {
             hovered: true,
-            focused: true,
-            pressed: false,
+            ..Default::default()
         };
-        let focus = key_style(a, Shift::Off, both);
-        assert_eq!(focus.fill, ACCENT);
-        assert!(focus.ring.is_some());
-        let pressed = key_style(
-            a,
-            Shift::Off,
-            KeyFlags {
-                pressed: true,
-                ..both
-            },
-        );
-        assert_eq!(pressed.fill, KEY_PRESSED);
+        assert_eq!(style(hovered).fill, theme::KEY_HOVER);
+        let focused = KeyFlags {
+            focused: true,
+            ..hovered
+        };
+        assert_eq!(style(focused).fill, theme::SPOTLIGHT);
+        assert!(style(focused).ring);
+        let pressed = KeyFlags {
+            pressed: true,
+            ..focused
+        };
+        assert_eq!(style(pressed).fill, theme::FOCUS);
+        assert_ne!(style(pressed).ink, style(focused).ink);
     }
 
     #[test]
-    fn shift_key_shows_shift_and_caps() {
-        let off = key_style(KeyAction::Shift, Shift::Off, KeyFlags::default());
-        let one = key_style(KeyAction::Shift, Shift::OneShot, KeyFlags::default());
-        let caps = key_style(KeyAction::Shift, Shift::Caps, KeyFlags::default());
-        assert_ne!(off.text, one.text);
-        assert_eq!(one.fill, off.fill);
-        assert_ne!(caps.fill, off.fill);
-        // Other keys ignore the shift state.
-        let a = KeyAction::Char('a');
-        assert_eq!(
-            key_style(a, Shift::Caps, KeyFlags::default()),
-            key_style(a, Shift::Off, KeyFlags::default())
+    fn only_the_shift_key_shows_shift() {
+        let style = |a, s| key_style(a, s, KeyFlags::default());
+        assert_ne!(
+            style(KeyAction::Shift, Shift::Off),
+            style(KeyAction::Shift, Shift::Caps)
         );
+        let a = KeyAction::Char('a');
+        assert_eq!(style(a, Shift::Caps), style(a, Shift::Off));
+    }
+
+    /// `cargo test -p sofa-osk -- --ignored`: writes osk-*.bmp to %TEMP%, to look at.
+    #[test]
+    #[ignore = "writes pictures"]
+    fn pictures() {
+        let painter = Painter::new().unwrap();
+        for (name, pad, dpi, inputs) in [
+            (
+                "letters",
+                Some(PadStyle::Playstation),
+                96,
+                &[OskInput::Down][..],
+            ),
+            (
+                "caps",
+                Some(PadStyle::Xbox),
+                144,
+                &[OskInput::Shift, OskInput::Shift],
+            ),
+            ("symbols", None, 96, &[OskInput::Symbols]),
+        ] {
+            let mut state = OskState::new();
+            for input in inputs {
+                state.apply(*input);
+            }
+            let (w, h) = (1920 * dpi / 96, 1080 * dpi / 96);
+            let metrics = Metrics::new(w, h, dpi as u32, state.width_units(), state.row_count());
+            let view = View {
+                state: &state,
+                metrics: &metrics,
+                hover: pad.is_none().then(|| Focus::new(2, 3)),
+                pressed: None,
+                pad,
+            };
+            let file = std::env::temp_dir().join(format!("osk-{name}.bmp"));
+            let start = std::time::Instant::now();
+            let picture = frame(&painter, &view).unwrap();
+            println!("{name}: {:?}", start.elapsed());
+            picture.save_bmp(&file).unwrap();
+        }
     }
 }
