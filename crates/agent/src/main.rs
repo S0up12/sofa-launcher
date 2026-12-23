@@ -35,6 +35,7 @@ mod power_state;
 mod setup;
 mod shell_proc;
 mod single_instance;
+mod sleep_timer;
 mod steamgriddb;
 mod tray;
 mod tv;

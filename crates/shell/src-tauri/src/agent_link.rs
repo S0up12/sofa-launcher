@@ -111,6 +111,7 @@ pub struct OverlaySnapshot {
     pub power_mode: serde_json::Value,
     pub disc: Option<String>,
     pub minimized: bool,
+    pub sleep_in: Option<u32>,
 }
 
 #[derive(Default)]
@@ -177,6 +178,7 @@ impl LibraryCache {
         power_mode: serde_json::Value,
         disc: Option<String>,
         minimized: bool,
+        sleep_in: Option<u32>,
     ) -> OverlaySnapshot {
         let mut c = self.0.lock().unwrap_or_else(|e| e.into_inner());
         c.seq += 1;
@@ -186,6 +188,7 @@ impl LibraryCache {
             power_mode,
             disc,
             minimized,
+            sleep_in,
         };
         c.overlay.clone()
     }
@@ -426,6 +429,7 @@ fn handle(app: &AppHandle, msg: ToShell) {
             power_mode,
             disc,
             minimized,
+            sleep_in,
         } => {
             if game.is_some() {
                 MENU_UNPAINTED.store(true, Ordering::SeqCst);
@@ -435,6 +439,7 @@ fn handle(app: &AppHandle, msg: ToShell) {
                 serde_json::json!(power_mode),
                 disc,
                 minimized,
+                sleep_in,
             );
             if let Err(e) = app.emit(OVERLAY_EVENT, payload) {
                 eprintln!("sofa-shell: emit overlay: {e}");

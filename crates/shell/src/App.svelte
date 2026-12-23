@@ -905,8 +905,19 @@
   };
   /** `group`: a heading over this row; `value`: shown on the right. */
   type OverlayItem = { label: string; run: () => void; group?: string; value?: string };
+  const SLEEP_TIMES = [30, 60, 90, 120];
+  const sleepMinutes = $derived(overlay?.sleep_in == null ? undefined : Math.ceil(overlay.sleep_in / 60));
+  /** The sleep timer's last minute: the agent brought the menu up to ask. */
+  const sleepSoon = $derived(sleepMinutes !== undefined && sleepMinutes <= 1);
   const overlayItems = $derived.by((): OverlayItem[] => {
     const mode = overlay?.power_mode;
+    const sleepNow = () => void toAgent({ type: "power", action: "sleep" });
+    if (sleepSoon) {
+      return [
+        { label: "Stay awake", run: resume, group: "Sleeping in a minute" },
+        { label: "Sleep now", run: sleepNow },
+      ];
+    }
     return [
       { label: "Resume", run: resume, group: "Game" },
       {
@@ -934,7 +945,15 @@
           ]
         : []),
       { label: "Swap display", run: () => void toAgent({ type: "swap_display" }), group: mode ? undefined : "PC" },
-      { label: "Sleep", run: () => void toAgent({ type: "power", action: "sleep" }), group: "Power" },
+      { label: "Sleep", run: sleepNow, group: "Power" },
+      {
+        label: "Sleep timer",
+        value: sleepMinutes === undefined ? "Off" : `${sleepMinutes} min`,
+        run: () => {
+          const minutes = SLEEP_TIMES.find((t) => t > (sleepMinutes ?? 0)) ?? null;
+          void toAgent({ type: "set_sleep_timer", minutes });
+        },
+      },
       { label: "Restart", run: () => void toAgent({ type: "power", action: "restart" }) },
       { label: "Shut down", run: () => void toAgent({ type: "power", action: "shut_down" }) },
     ];
@@ -1815,10 +1834,12 @@
 
   $effect(() =>
     onOverlay((o) => {
-      // A new overlay (Guide) starts at the top; a power-mode update keeps the focus.
-      if (!overlay) overlayFocus = 0;
+      // A new overlay (Guide) and the sleep warning start at the top; an update keeps the focus.
+      const asked = sleepSoon;
       resuming = false;
+      const fresh = !overlay;
       overlay = o.game ? o : undefined;
+      if (fresh || asked !== sleepSoon) overlayFocus = 0;
       midGame = !!o.game;
       if (!o.game) gameUp = false;
       if (o.game) void overlayPainted();
@@ -2241,7 +2262,7 @@
         <div class="guide-rows">
           {@render menuRows(overlayItems, overlayFocus, (i) => (overlayFocus = i))}
         </div>
-        <p class="hints menu-hints">{@render icon(tool("east", "Resume", PlayIcon, () => handleNav("back")))}</p>
+        <p class="hints menu-hints">{@render icon(tool("east", sleepSoon ? "Stay awake" : "Resume", PlayIcon, () => handleNav("back")))}</p>
       </section>
     </div>
   {:else if stores}

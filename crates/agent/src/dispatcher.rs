@@ -27,12 +27,13 @@ use crate::library::{GameDirs, LibraryStore, Scanned};
 use crate::pipe::PipeHandle;
 use crate::setup;
 use crate::shell_proc::ShellProc;
+use crate::sleep_timer::SleepTimer;
 use crate::tray::MenuState;
 use crate::tv::{self, TvControl};
 use crate::win::WindowHandle;
 use crate::{
     about, autostart, cleanup, client, config, diagnostics, foreground, icons, launch, library,
-    overlay, overlays, padinfo, power_actions, steamgriddb, update,
+    overlay, overlays, padinfo, power_actions, sleep_timer, steamgriddb, update,
 };
 
 /// How often the input mode is re-evaluated from the foreground window.
@@ -209,6 +210,7 @@ pub enum Action {
     UpdateFound(Result<Option<update::Release>, ()>),
     UpdateReady(Result<update::Ready, String>),
     SetPowerMode(PowerMode),
+    SetSleepTimer(Option<u8>),
     SwapDisplay,
     /// A setup request from the launcher (see [`crate::setup`]).
     Setup(ToAgent),
@@ -384,6 +386,7 @@ fn decide_shell(msg: &ToAgent) -> Vec<Action> {
         ToAgent::CloseGame => vec![Action::CloseGame],
         ToAgent::Power { action } => vec![Action::Power(*action)],
         ToAgent::SetPowerMode { mode } => vec![Action::SetPowerMode(*mode)],
+        ToAgent::SetSleepTimer { minutes } => vec![Action::SetSleepTimer(*minutes)],
         ToAgent::SwapDisplay => vec![Action::SwapDisplay],
         ToAgent::FindArt {
             game_id,
@@ -780,6 +783,7 @@ pub struct Dispatcher {
     cover: Option<crate::cover::Cover>,
     /// The same while the Guide menu's shell starts, if the game minimises meanwhile.
     menu_cover: Option<crate::cover::Cover>,
+    sleep_timer: SleepTimer,
     /// The game window `cover` waits for.
     covered: isize,
     /// A newer release found by the last update check.
@@ -862,6 +866,7 @@ impl Dispatcher {
             returned: None,
             cover: None,
             menu_cover: None,
+            sleep_timer: SleepTimer::default(),
             covered: 0,
             update: None,
             update_busy: false,
@@ -927,6 +932,7 @@ impl Dispatcher {
                     self.check_client();
                     self.check_leftover_clients();
                     self.check_overlays();
+                    self.check_sleep_timer();
                     self.refresh_input_mode();
                 }
             }
@@ -979,6 +985,17 @@ impl Dispatcher {
 
     /// Bookkeeping and logging that is not an action.
     fn observe(&mut self, event: &AgentEvent) {
+        // Asleep already, or back to the game from the warning: somebody is there.
+        let answered = matches!(
+            event,
+            AgentEvent::Input(InputEvent::Guide)
+                | AgentEvent::Shell(ShellEvent::Message(ToAgent::Resume))
+        ) && self.sleep_timer.warned();
+        if (answered || matches!(event, AgentEvent::Power(PowerEvent::Suspending)))
+            && self.sleep_timer.stop()
+        {
+            tracing::info!("sleep timer stopped");
+        }
         match event {
             AgentEvent::Shell(ShellEvent::Connected) => self.shell_connected = true,
             AgentEvent::Shell(ShellEvent::Disconnected) => {
@@ -1038,6 +1055,7 @@ impl Dispatcher {
                 ToAgent::Resume => tracing::info!("back to the game requested"),
                 ToAgent::CloseGame => tracing::info!("close game requested"),
                 ToAgent::Power { action } => tracing::info!(?action, "power requested"),
+                ToAgent::SetSleepTimer { .. } => {}
                 ToAgent::SetPowerMode { mode } => tracing::info!(?mode, "power mode requested"),
                 ToAgent::SwapDisplay => tracing::info!("display swap requested"),
                 ToAgent::FindArt {
@@ -1281,6 +1299,8 @@ impl Dispatcher {
             power_mode: overlay::power_mode(),
             disc: self.session_game.clone(),
             minimized: self.minimizes,
+            sleep_in: (self.sleep_timer.left(Instant::now()))
+                .map(|left| left.as_secs_f32().ceil() as u32),
         });
     }
 
@@ -1453,6 +1473,26 @@ impl Dispatcher {
     fn check_overlays(&mut self) {
         if self.overlays_retry.is_some_and(|at| Instant::now() >= at) {
             self.apply_overlays(&cleanup::not_running());
+        }
+    }
+
+    /// The sleep timer runs with the game: without one there is no Guide menu to warn in.
+    fn check_sleep_timer(&mut self) {
+        if !self.session.is_some_and(|s| s.running) {
+            if self.sleep_timer.stop() {
+                tracing::info!("sleep timer stopped: no game");
+            }
+            return;
+        }
+        match self.sleep_timer.tick(Instant::now()) {
+            sleep_timer::Step::Wait => {}
+            sleep_timer::Step::Warn => {
+                tracing::info!("sleep timer: asleep in a minute");
+                let _ = self.perform(Action::ShowOverlay);
+            }
+            sleep_timer::Step::Sleep => {
+                let _ = self.perform(Action::Power(PowerAction::Sleep));
+            }
         }
     }
 
@@ -1755,6 +1795,7 @@ impl Dispatcher {
                         power_mode: None,
                         disc: None,
                         minimized: false,
+                        sleep_in: None,
                     });
                 }
                 self.menu_cover = None;
@@ -1996,6 +2037,16 @@ impl Dispatcher {
                 }
                 self.send_overlay();
             }
+            Action::SetSleepTimer(minutes) => {
+                tracing::info!(?minutes, "sleep timer");
+                match minutes {
+                    Some(minutes) => self.sleep_timer.start(minutes, Instant::now()),
+                    None => {
+                        self.sleep_timer.stop();
+                    }
+                }
+                self.send_overlay();
+            }
             Action::SwapDisplay => {
                 // A mode switch takes a second or two.
                 tokio::task::spawn_blocking(|| match overlay::swap_display() {
@@ -2108,6 +2159,7 @@ impl Dispatcher {
                         power_mode: None,
                         disc: Some(id),
                         minimized: false,
+                        sleep_in: None,
                     });
                 }
                 if let Some(overlay) = self.reveal.take() {
@@ -2605,6 +2657,10 @@ mod tests {
                     action: PowerAction::Sleep,
                 },
                 Action::Power(PowerAction::Sleep),
+            ),
+            (
+                ToAgent::SetSleepTimer { minutes: Some(30) },
+                Action::SetSleepTimer(Some(30)),
             ),
             (
                 ToAgent::SetPowerMode {
