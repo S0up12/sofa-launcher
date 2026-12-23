@@ -4,9 +4,10 @@
   base = "site"
   command = "npm ci && npm run build"
   publish = "dist"
-  # Skip builds when neither the site nor the shared stage code changed. A build without
+  # Skip builds when the site did not change: each production deploy costs credits. A change to
+  # the shared stage code alone goes live with the next site change. A build without
   # cache (the first one) has CACHED_COMMIT_REF == COMMIT_REF, so it must always build.
-  ignore = "[ \"$CACHED_COMMIT_REF\" != \"$COMMIT_REF\" ] && git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- . ../crates/shell/src/stage.ts ../crates/shell/src/grid.ts ../crates/shell/src/library.ts ../netlify.toml"
+  ignore = "[ \"$CACHED_COMMIT_REF\" != \"$COMMIT_REF\" ] && git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- . ../netlify.toml"
 
 [build.environment]
   NODE_VERSION = "22"
