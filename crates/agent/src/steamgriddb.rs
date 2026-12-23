@@ -7,7 +7,6 @@
 //! `Authorization` header: never logged, never in an error.
 
 use std::io::{Read, Write};
-use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -17,6 +16,7 @@ use sofa_core::secret;
 use sofa_core::settings::ArtSource;
 
 use crate::events::{AgentEvent, EventSender};
+use crate::net;
 
 const API_HOST: &str = "www.steamgriddb.com";
 /// The Steam store's image host; its library art sits at a fixed path per app id.
@@ -543,10 +543,7 @@ fn cdn_url(url: &str) -> Option<(&str, &str)> {
 }
 
 fn https_get(host: &str, path: &str, key: Option<&str>, max: u64) -> Result<Vec<u8>> {
-    let tcp = TcpStream::connect((host, 443))?;
-    tcp.set_read_timeout(Some(TIMEOUT))?;
-    tcp.set_write_timeout(Some(TIMEOUT))?;
-    let mut tls = native_tls::TlsConnector::new()?.connect(host, tcp)?;
+    let mut tls = net::tls(host, TIMEOUT)?;
     let auth = key.map_or(String::new(), |k| format!("Authorization: Bearer {k}\r\n"));
     write!(
         tls,

@@ -25,6 +25,7 @@ mod icons;
 mod launch;
 mod library;
 mod logging;
+mod net;
 mod overlay;
 mod overlays;
 mod padinfo;
