@@ -94,13 +94,6 @@ impl ButtonSet {
         }
     }
 
-    /// Copy without `button`.
-    #[must_use]
-    pub fn without(mut self, button: Button) -> Self {
-        self.remove(button);
-        self
-    }
-
     #[must_use]
     pub fn union(self, other: Self) -> Self {
         Self(self.0 | other.0)
@@ -208,10 +201,6 @@ mod tests {
         assert_eq!(a.union(b).iter().count(), 3);
         assert_eq!(a.intersection(b).iter().collect::<Vec<_>>(), [Button::East]);
         assert_eq!(a.difference(b).iter().collect::<Vec<_>>(), [Button::South]);
-        assert_eq!(
-            a.without(Button::South).iter().collect::<Vec<_>>(),
-            [Button::East]
-        );
         assert_eq!(ButtonSet::DPAD.iter().count(), 4);
     }
 

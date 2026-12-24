@@ -64,12 +64,6 @@ impl ComGuard {
     }
 }
 
-impl Default for ComGuard {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl Drop for ComGuard {
     fn drop(&mut self) {
         if self.initialised {

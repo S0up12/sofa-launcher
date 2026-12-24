@@ -45,7 +45,6 @@ pub enum Nav {
     Accept,
     Back,
     Menu,
-    Guide,
     /// View / Back / Select button (launcher: hide or un-hide the focused game).
     View,
     /// Right shoulder button (launcher: show or leave the hidden games).

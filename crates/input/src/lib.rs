@@ -44,7 +44,7 @@ pub use error::InputError;
 pub use foreground::{
     foreground_exe_path, foreground_is_fullscreen, top_window_where, visible_window_exe_paths,
 };
-pub use inject::{INJECTED_SIGNATURE, hold_keys};
+pub use inject::hold_keys;
 pub use runtime::{InputHandle, spawn};
 pub use virtual_pad::driver_installed;
 

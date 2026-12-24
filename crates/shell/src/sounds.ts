@@ -51,7 +51,6 @@ const NAV_SOUND: Partial<Record<Nav, Sound>> = {
   settings: "open",
   search: "open",
   menu: "open",
-  guide: "open",
   art: "open",
   layout: "toggle",
   view: "toggle",

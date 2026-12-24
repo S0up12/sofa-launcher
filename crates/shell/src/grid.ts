@@ -10,7 +10,6 @@ export type Nav =
   | "accept"
   | "back"
   | "menu"
-  | "guide"
   | "view"
   | "right_shoulder"
   | "left_shoulder"

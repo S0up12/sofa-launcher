@@ -251,14 +251,6 @@ pub fn symbols_page() -> Page {
     ])
 }
 
-/// The page for `kind`.
-pub fn page(kind: PageKind) -> Page {
-    match kind {
-        PageKind::Letters => letters_page(),
-        PageKind::Symbols => symbols_page(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

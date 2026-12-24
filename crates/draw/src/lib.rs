@@ -7,7 +7,6 @@
 pub mod icons;
 pub mod theme;
 
-use std::cell::Cell;
 use std::ffi::c_void;
 
 use windows::Win32::Foundation::{COLORREF, HWND, POINT, RECT, SIZE};
@@ -408,7 +407,7 @@ pub struct Frame {
     dc: HDC,
     bitmap: HBITMAP,
     before: HGDIOBJ,
-    bits: Cell<*mut c_void>,
+    bits: *mut c_void,
     size: SIZE,
 }
 
@@ -437,7 +436,7 @@ impl Frame {
                 dc,
                 bitmap,
                 before,
-                bits: Cell::new(bits),
+                bits,
                 size: SIZE {
                     cx: width,
                     cy: height,
@@ -476,7 +475,7 @@ impl Frame {
     pub fn pixels(&self) -> &[u8] {
         let len = self.size.cx as usize * self.size.cy as usize * 4;
         // SAFETY: the bitmap's own memory, alive as long as `self`, and no drawing left.
-        unsafe { std::slice::from_raw_parts(self.bits.get().cast::<u8>(), len) }
+        unsafe { std::slice::from_raw_parts(self.bits.cast::<u8>(), len) }
     }
 
     /// Save as a `.bmp`, for looking at a window without opening it (ignored tests).

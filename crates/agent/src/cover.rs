@@ -238,7 +238,6 @@ fn run(game: Option<isize>, minimize: bool, flags: &Flags) -> windows::core::Res
         raise(hwnd);
         flags.up.store(true, Ordering::Relaxed);
         tracing::info!(watched = game.is_some(), "cover screen up");
-        flags.up.store(true, Ordering::Relaxed);
         let up = Instant::now();
         while !flags.lift.load(Ordering::Relaxed) && up.elapsed() < LIMIT {
             pump(FRAME_MS);

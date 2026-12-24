@@ -98,12 +98,12 @@ fn to_input(e: KeyEvent) -> INPUT {
 
 /// Injects `outs` into the foreground window in one `SendInput` call.
 ///
-/// Returns the number of events injected; fewer than requested usually means UIPI blocked
-/// the input (the foreground app runs elevated) or the desktop is locked.
-pub fn send(outs: &[KeyOut]) -> usize {
+/// Fewer events injected than requested (logged) usually means UIPI blocked the input (the
+/// foreground app runs elevated) or the desktop is locked.
+pub fn send(outs: &[KeyOut]) {
     let inputs: Vec<INPUT> = events(outs).into_iter().map(to_input).collect();
     if inputs.is_empty() {
-        return 0;
+        return;
     }
     let size = i32::try_from(size_of::<INPUT>()).unwrap_or(i32::MAX);
     // SAFETY: `inputs` is a valid slice of initialised keyboard INPUTs and `size` is its stride.
@@ -111,7 +111,6 @@ pub fn send(outs: &[KeyOut]) -> usize {
     if sent < inputs.len() {
         tracing::warn!(sent, wanted = inputs.len(), "SendInput was partly blocked");
     }
-    sent
 }
 
 #[cfg(test)]

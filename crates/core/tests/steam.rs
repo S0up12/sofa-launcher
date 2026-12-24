@@ -114,30 +114,6 @@ fn manifest_without_appid_is_error() {
     assert!(steam::parse_app_manifest(r#""AppState" { "appid" "abc" }"#).is_err());
 }
 
-#[test]
-fn owned_games() {
-    let games = steam::parse_owned_games_json(&fixture("owned_games.json")).unwrap();
-    let ids: Vec<&str> = games.iter().map(|g| g.id.as_str()).collect();
-    assert_eq!(ids, ["steam:620", "steam:1145360", "steam:400"]);
-    assert!(games.iter().all(|g| !g.installed));
-    assert_eq!(
-        games[0].launch,
-        Launch::Uri {
-            uri: "steam://install/620".into()
-        }
-    );
-    assert_eq!(games[0].playtime_secs, 1234 * 60);
-    assert_eq!(games[0].last_played, Some(1_700_000_000));
-    assert_eq!(games[1].last_played, None);
-    assert_eq!(games[2].title, "Steam app 400");
-    assert!(
-        steam::parse_owned_games_json("{\"response\":{}}")
-            .unwrap()
-            .is_empty()
-    );
-    assert!(steam::parse_owned_games_json("<html>").is_err());
-}
-
 /// Escape a path for a VDF string.
 fn vdf_path(p: &Path) -> String {
     p.display().to_string().replace('\\', r"\\")

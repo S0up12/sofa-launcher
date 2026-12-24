@@ -73,12 +73,6 @@ impl Library {
         self.games.iter_mut().find(|g| g.id == id)
     }
 
-    /// Remove the game `id`; returns it if it was there.
-    pub fn remove(&mut self, id: &str) -> Option<Game> {
-        let index = self.games.iter().position(|g| g.id == id)?;
-        Some(self.games.remove(index))
-    }
-
     /// Merge a full scan of every store source ([`Source::STORES`]).
     ///
     /// Equivalent to [`Library::merge_scan_for`] with all stores; prefer that with
@@ -160,12 +154,5 @@ impl Ignored {
     /// [`Ignored::load`], also telling where the data came from.
     pub fn load_with_origin(path: &Path) -> Result<(Self, Origin), LibraryError> {
         Ok(fsutil::read_json(path)?)
-    }
-
-    /// Save durably, ids sorted so the file diffs cleanly.
-    pub fn save(&self, path: &Path) -> Result<(), LibraryError> {
-        let mut ids: Vec<&String> = self.0.iter().collect();
-        ids.sort();
-        Ok(fsutil::save_json(path, &ids)?)
     }
 }

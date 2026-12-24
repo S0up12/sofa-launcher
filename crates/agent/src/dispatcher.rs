@@ -11,9 +11,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use sofa_core::i18n::{self, tr};
-pub use sofa_core::ipc::PowerAction;
 use sofa_core::ipc::{
-    ArtChoice, ArtKind, Launcher, Nav, PowerMode, SHOWCASE_PREFIX, ToAgent, ToShell,
+    ArtChoice, ArtKind, Launcher, Nav, PowerAction, PowerMode, SHOWCASE_PREFIX, ToAgent, ToShell,
 };
 use sofa_core::library::{ArtFit, Launch, Source};
 use sofa_core::settings::{CaseColor, PadStyle, Settings, ShellMode};
