@@ -930,8 +930,8 @@ mod tests {
     #[test]
     fn with_change_sets_allowed_paths_only() {
         let s = Settings::default();
-        let s = s.with_change("/ui/hints", "bottom".into()).unwrap();
-        assert_eq!(s.ui.hints, HintBar::Bottom);
+        let s = s.with_change("/ui/hints", "top".into()).unwrap();
+        assert_eq!(s.ui.hints, HintBar::Top);
         let s = s.with_change("/input/deadzone", 5.0.into()).unwrap();
         assert_eq!(s.input.deadzone, 0.9);
         assert!(s.with_change("/ui/hints", "sideways".into()).is_err());

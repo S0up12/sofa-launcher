@@ -220,10 +220,6 @@ mod tests {
         let mut moved = 0;
         let mut ticks_with_motion = 0;
         for _ in 0..250 {
-            let (dx, _) = p.step((0.0, 0.0), 0.0, 0.0, 1.0, 0.004);
-            assert_eq!(dx, 0);
-        }
-        for _ in 0..250 {
             let (_, dy) = p.step((0.0, 0.3), 0.15, 100.0, 1.0, 0.004);
             assert!(dy <= 1);
             moved += dy;

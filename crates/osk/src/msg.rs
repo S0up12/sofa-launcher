@@ -76,16 +76,10 @@ mod tests {
 
     #[test]
     fn every_input_round_trips() {
-        for i in ORDER {
-            assert_eq!(decode(encode(i)), Some(i));
+        for (code, input) in ORDER.into_iter().enumerate() {
+            assert_eq!(encode(input), code);
+            assert_eq!(decode(code), Some(input));
         }
         assert_eq!(decode(ORDER.len()), None);
-    }
-
-    #[test]
-    fn codes_are_distinct() {
-        let mut codes: Vec<_> = ORDER.iter().map(|i| encode(*i)).collect();
-        codes.dedup();
-        assert_eq!(codes.len(), ORDER.len());
     }
 }
