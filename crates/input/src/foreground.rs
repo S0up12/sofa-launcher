@@ -303,7 +303,7 @@ fn big_enough(r: &RECT) -> bool {
 }
 
 /// Full Win32 path of process `pid`'s executable, if it can be queried.
-fn process_exe_path(pid: u32) -> Option<String> {
+pub fn process_exe_path(pid: u32) -> Option<String> {
     if pid == 0 {
         return None;
     }

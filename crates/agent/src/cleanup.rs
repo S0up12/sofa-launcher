@@ -8,11 +8,7 @@ use windows::Win32::Foundation::CloseHandle;
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
-use windows::Win32::System::Threading::{
-    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
-    QueryFullProcessImageNameW, TerminateProcess,
-};
-use windows::core::PWSTR;
+use windows::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
 
 /// Lower-case install-path fragments of a store's client processes.
 fn client_dirs(source: Source) -> &'static [&'static str] {
@@ -153,7 +149,7 @@ pub(crate) fn processes() -> Vec<(u32, String)> {
         };
         let mut more = Process32FirstW(snap, &mut entry).is_ok();
         while more {
-            if let Some(path) = exe_path(entry.th32ProcessID) {
+            if let Some(path) = sofa_input::process_exe_path(entry.th32ProcessID) {
                 out.push((entry.th32ProcessID, path));
             }
             more = Process32NextW(snap, &mut entry).is_ok();
@@ -161,23 +157,6 @@ pub(crate) fn processes() -> Vec<(u32, String)> {
         let _ = CloseHandle(snap);
     }
     out
-}
-
-pub(crate) fn exe_path(pid: u32) -> Option<String> {
-    if pid == 0 {
-        return None;
-    }
-    // SAFETY: limited query handle, closed before returning; buffer valid for `len`.
-    unsafe {
-        let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
-        let mut buf = [0u16; 1024];
-        let mut len = buf.len() as u32;
-        let r =
-            QueryFullProcessImageNameW(p, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len);
-        let _ = CloseHandle(p);
-        r.ok()?;
-        Some(String::from_utf16_lossy(&buf[..len as usize]))
-    }
 }
 
 #[cfg(test)]

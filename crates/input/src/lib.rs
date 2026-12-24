@@ -42,7 +42,8 @@ mod virtual_pad;
 
 pub use error::InputError;
 pub use foreground::{
-    foreground_exe_path, foreground_is_fullscreen, top_window_where, visible_window_exe_paths,
+    foreground_exe_path, foreground_is_fullscreen, process_exe_path, top_window_where,
+    visible_window_exe_paths,
 };
 pub use inject::hold_keys;
 pub use runtime::{InputHandle, spawn};

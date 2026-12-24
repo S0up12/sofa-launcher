@@ -7,7 +7,7 @@
 use std::sync::mpsc;
 use std::time::Duration;
 
-use sofa_core::ipc::ToAgent;
+use sofa_core::ipc::{Secret, ToAgent};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
 /// One event for the dispatcher.
@@ -73,16 +73,6 @@ pub enum AgentEvent {
         game: Option<String>,
         problem: Option<String>,
     },
-}
-
-/// A secret carried by an event: its `Debug` (the debug event log) shows no content.
-#[derive(Clone, PartialEq, Eq)]
-pub struct Secret(pub String);
-
-impl std::fmt::Debug for Secret {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("<redacted>")
-    }
 }
 
 /// System power, session and display changes (from the hidden window).

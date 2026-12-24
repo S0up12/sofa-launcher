@@ -9,10 +9,9 @@ use std::time::{Duration, Instant};
 
 use sofa_core::i18n::tr;
 use sofa_core::ipc::{FoundTv, Secret, WindowsPage};
+use sofa_core::library::registry::{self, Hive};
 use sofa_core::settings::{TvBrand, TvSettings};
 use sofa_tv::{DeviceInfo, MacAddr, SamsungTv};
-use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, KEY_READ, RegCloseKey, RegOpenKeyExW};
-use windows::core::w;
 
 use crate::events::{AgentEvent, EventSender};
 
@@ -183,21 +182,8 @@ pub fn save_art_key(data_dir: Option<PathBuf>, key: Secret, events: EventSender)
 
 /// The sofa-logon service (lock-screen PIN pad) is installed.
 pub fn logon_service_installed() -> bool {
-    let mut key = Default::default();
-    // SAFETY: valid NUL-terminated path; the key is closed right after a successful open.
-    unsafe {
-        let open = RegOpenKeyExW(
-            HKEY_LOCAL_MACHINE,
-            w!(r"SYSTEM\CurrentControlSet\Services\sofa-logon"),
-            None,
-            KEY_READ,
-            &mut key,
-        );
-        if open.is_ok() {
-            let _ = RegCloseKey(key);
-        }
-        open.is_ok()
-    }
+    let service = r"SYSTEM\CurrentControlSet\Services\sofa-logon";
+    registry::subkeys(Hive::LocalMachine, service).is_some()
 }
 
 /// Open a Windows Settings page (it comes up over the launcher).

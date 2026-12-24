@@ -2474,11 +2474,7 @@ impl Dispatcher {
                     self.start_update_setup(&ready);
                 }
             }
-            Action::UpdateReady(Err(e)) => {
-                self.update_busy = false;
-                self.update_problem = Some(e);
-                self.send_update();
-            }
+            Action::UpdateReady(Err(e)) => self.update_failed(&e),
             Action::Quit => {
                 tracing::info!("quit requested");
                 return ControlFlow::Break(());

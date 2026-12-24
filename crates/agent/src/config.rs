@@ -1,8 +1,8 @@
 //! Loading and saving `settings.json` with a safe fallback for corrupt files.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use sofa_core::fsutil::Origin;
+use sofa_core::fsutil::{Origin, with_suffix};
 use sofa_core::settings::{Settings, SettingsError};
 
 /// Load settings from `path`. A missing/empty/corrupt file falls back to the previous good
@@ -20,7 +20,7 @@ pub fn load_or_default(path: &Path) -> Settings {
         }
         Ok((settings, _)) => settings,
         Err(SettingsError::Json(e)) => {
-            let backup = backup_path(path);
+            let backup = with_suffix(path, "bad");
             match std::fs::rename(path, &backup) {
                 Ok(()) => tracing::warn!(
                     "settings file is corrupt ({e}); moved to {} and using defaults",
@@ -38,13 +38,6 @@ pub fn load_or_default(path: &Path) -> Settings {
             Settings::default()
         }
     }
-}
-
-/// `settings.json` -> `settings.json.bad`.
-pub fn backup_path(path: &Path) -> PathBuf {
-    let mut name = path.file_name().unwrap_or_default().to_owned();
-    name.push(".bad");
-    path.with_file_name(name)
 }
 
 /// Save, logging instead of failing (settings changes must not take the agent down).
@@ -77,7 +70,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(FILE_NAME);
         std::fs::write(&path, "{ not json").unwrap();
-        std::fs::write(backup_path(&path), "older backup").unwrap();
+        std::fs::write(with_suffix(&path, "bad"), "older backup").unwrap();
 
         assert_eq!(load_or_default(&path), Settings::default());
         assert!(!path.exists());
