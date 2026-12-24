@@ -10,6 +10,7 @@ import CornerDownLeftIcon from "@lucide/svelte/icons/corner-down-left";
 import DeleteIcon from "@lucide/svelte/icons/delete";
 import SpaceIcon from "@lucide/svelte/icons/space";
 import type { KeyMap, PadStyle } from "./agent";
+import { tr } from "./i18n.svelte";
 
 /** An icon button: pressed with A when the D-pad is on it, or clicked. `b` is the pad
  *  button (or key) that does the same from anywhere, shown in its label. */
@@ -44,7 +45,7 @@ const DECK_FROM: Record<Button, "xbox" | "playstation"> = {
 export function keyLabel(key: string | undefined): string {
   // Settings saved before a key existed have none for it.
   if (!key) return "";
-  if (key === " ") return "Space";
+  if (key === " ") return tr("Space");
   if (key === "Escape") return "Esc";
   const arrow = { ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→" }[key];
   return arrow ?? (key.length === 1 ? key.toUpperCase() : key);

@@ -6,11 +6,11 @@
   import { fade, fly } from "svelte/transition";
   import { artUrl, type Motion } from "./agent";
   import { Drag, strip, type Layout, type Spot } from "./grid";
+  import { tr } from "./i18n.svelte";
   import {
     caseKey,
     featuredWhy,
     FEATURED,
-    playtimeLabel,
     shellHex,
     tileHue,
     SOURCE_LABEL as STORE,
@@ -230,9 +230,7 @@
           disc: artUrl(t.disc),
           discFit: t.disc_fit,
           dim: !t.installed || !!t.hidden,
-          hidden: !!t.hidden,
-          update: !!t.update_pending,
-          installed: t.installed,
+          badges: [t.hidden && tr("Hidden"), t.update_pending && tr("Update"), !t.installed && tr("Not installed")].filter((b) => b !== false && b !== undefined),
         },
       };
     });
@@ -431,15 +429,21 @@
       .filter(Boolean)
       .join(" · "),
   );
+  /** "3 h 20 min played" style label; empty under a minute. */
+  function playtime(secs = 0): string {
+    const min = Math.floor(secs / 60);
+    if (min < 1) return "";
+    return min < 60 ? tr("{min} min played", { min }) : tr("{h} h {min} min played", { h: Math.floor(min / 60), min: min % 60 });
+  }
   const meta = $derived(
     // Nothing while its disc is out: the animation says starting, running or closing.
     tile && playing !== tile.id
       ? [
           STORE[tile.source],
-          !tile.installed && "Not installed",
-          tile.update_pending && "Update pending",
-          tile.hidden && "Hidden",
-          playtimeLabel(tile.playtime_secs),
+          !tile.installed && tr("Not installed"),
+          tile.update_pending && tr("Update pending"),
+          tile.hidden && tr("Hidden"),
+          playtime(tile.playtime_secs),
         ]
           .filter(Boolean)
           .join(" · ")
@@ -494,7 +498,7 @@
             class={{ on: i === rows.at.line, off: i < rows.top || i > rows.top + ROWS.seen }}
             style:transform="translateY({ROWS.top + rowAt(i) * ROWS.step}vh)"
           >
-            {l.name}
+            {l.id === "recent" ? tr("Continue playing") : l.id === "favorites" ? tr("Favourites") : l.name}
           </h3>
         {/if}
       {/each}
@@ -552,7 +556,7 @@
       <section class="banner" in:fade={{ duration: motion.fades ? 350 : 0 }}>
         {@render name(tile)}
         <p class="meta">
-          {[featured[0] === tile && tile.last_played ? "Continue playing" : featuredWhy(tile), meta].filter(Boolean).join(" · ")}
+          {[featured[0] === tile && tile.last_played ? tr("Continue playing") : tr(featuredWhy(tile)), meta].filter(Boolean).join(" · ")}
         </p>
         {#if facts}<p class="meta">{facts}</p>{/if}
         {#if tile.about?.summary}<p class="summary">{tile.about.summary}</p>{/if}

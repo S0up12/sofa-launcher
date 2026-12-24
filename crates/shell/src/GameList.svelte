@@ -11,6 +11,7 @@
   import SearchIcon from "@lucide/svelte/icons/search";
   import XIcon from "@lucide/svelte/icons/x";
   import { artUrl } from "./agent";
+  import { tr } from "./i18n.svelte";
   import { tileHue } from "./library";
 
   type Props = {
@@ -41,14 +42,14 @@
   });
 </script>
 
-<aside class={["list", { gone }]} inert={gone} aria-label="Games">
+<aside class={["list", { gone }]} inert={gone} aria-label={tr("Games")}>
   <div class={["search", { focused: typing || (active && at === "search") }]}>
-    <button class="box" tabindex="-1" aria-label="Search" onmousedown={(e) => e.preventDefault()} onclick={onsearch}>
+    <button class="box" tabindex="-1" aria-label={tr("Search")} onmousedown={(e) => e.preventDefault()} onclick={onsearch}>
       <SearchIcon aria-hidden="true" />
-      <span class={["text", { dim: !query && !typing }]}>{query || (typing ? "" : "Search")}{#if typing}<span class="caret"></span>{/if}</span>
+      <span class={["text", { dim: !query && !typing }]}>{query || (typing ? "" : tr("Search"))}{#if typing}<span class="caret"></span>{/if}</span>
     </button>
     {#if query}
-      <button class="clear" tabindex="-1" aria-label="Clear search" onmousedown={(e) => e.preventDefault()} onclick={onclear}>
+      <button class="clear" tabindex="-1" aria-label={tr("Clear search")} onmousedown={(e) => e.preventDefault()} onclick={onclear}>
         <XIcon aria-hidden="true" />
       </button>
     {/if}

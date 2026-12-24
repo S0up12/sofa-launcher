@@ -92,9 +92,7 @@
           fav: !!g.fav,
           shell: g.fav ? "#d9b866" : "#14161c",
           dim: false,
-          hidden: false,
-          update: !!g.update,
-          installed: true,
+          badges: g.update ? ["Update"] : [],
         },
       };
     });

@@ -19,7 +19,9 @@
   } from "./agent";
   import { keyLabel, tool, type Button, type Tool } from "./glyphs";
   import { LAYOUTS, LAYOUT_LABEL, layoutsOn, pointerMoved, type Layout, type Nav } from "./grid";
+  import { tr } from "./i18n.svelte";
   import { VIEWS, VIEW_LABEL } from "./library";
+  import type { Key } from "./nl";
 
   type Props = {
     settings: Settings;
@@ -48,35 +50,35 @@
   $effect(() => onDiagnostics((file) => (exported = file ?? false)));
   const exportLabel = $derived(
     exported === true
-      ? "Exporting…"
+      ? tr("Exporting…")
       : exported === false
-        ? "Failed, see the log"
+        ? tr("Failed, see the log")
         : exported
-          ? "Saved to the Desktop"
-          : "Export to Desktop",
+          ? tr("Saved to the Desktop")
+          : tr("Export to Desktop"),
   );
 
   let update = $state<UpdateState>();
   $effect(() => onUpdate((u) => (update = u)));
   const updateRow = $derived<Row>({
-    label: "Updates",
+    label: tr("Updates"),
     // A dot (here, on its tab and on Settings'' icon) until the new version is installed.
     notice: !!update?.available,
     action: !update
       ? "…"
       : update.busy
-        ? "Downloading…"
+        ? tr("Downloading…")
         : update.available
-          ? `Install ${update.available}`
-          : `Up to date (${update.current})`,
+          ? tr("Install {version}", { version: update.available })
+          : tr("Up to date ({version})", { version: update.current }),
     run: () => {
       if (update?.available && !update.busy) void toAgent({ type: "install_update" });
     },
     note: update?.problem
-      ? `The update failed: ${update.problem}`
+      ? tr("The update failed: {problem}", { problem: update.problem })
       : update?.available
-        ? "sofa closes, updates and starts again. Windows asks for permission once: choose Yes with the mouse, or press Alt+Y."
-        : "sofa looks for a new version once a day.",
+        ? tr("sofa closes, updates and starts again. Windows asks for permission once: choose Yes with the mouse, or press Alt+Y.")
+        : tr("sofa looks for a new version once a day."),
   });
 
   /** Reset asks for a second press on the same row. */
@@ -84,7 +86,7 @@
 
   /** The key being set: the next key pressed becomes it (Escape cancels). */
   let waiting = $state<KeyAction>();
-  const KEY_ROWS: [KeyAction, string][] = [
+  const KEY_ROWS: [KeyAction, Key][] = [
     ["up", "Move up"],
     ["down", "Move down"],
     ["left", "Move left"],
@@ -123,58 +125,58 @@
     void toAgent({ type: "set_setting", path: "/ui/keys", value: keys });
   }
 
-  const ON_OFF: Choice[] = [
-    { value: true, label: "On" },
-    { value: false, label: "Off" },
-  ];
+  const ON_OFF: Choice[] = $derived([
+    { value: true, label: tr("On") },
+    { value: false, label: tr("Off") },
+  ]);
   /** Another launcher's overlay: left alone, or turned off by sofa. */
-  const OVERLAY: Choice[] = [
-    { value: false, label: "Leave" },
-    { value: true, label: "Off" },
-  ];
+  const OVERLAY: Choice[] = $derived([
+    { value: false, label: tr("Leave") },
+    { value: true, label: tr("Off") },
+  ]);
 
   /** Cases rows for every layout, or one layout's own look. */
   let scope = $state<"all" | Layout>("all");
   const scopeRow = $derived<Row>({
-    label: "Settings for",
+    label: tr("Settings for"),
     value: scope,
-    choices: [{ value: "all", label: "All layouts" }, ...LAYOUTS.map((l) => ({ value: l, label: LAYOUT_LABEL[l] }))],
+    choices: [{ value: "all", label: tr("All layouts") }, ...LAYOUTS.map((l) => ({ value: l, label: tr(LAYOUT_LABEL[l]) }))],
     set: (v) => (scope = v as typeof scope),
-    note: "Each layout can have its own logo size, backlight, reflections and case look",
+    note: tr("Each layout can have its own logo size, backlight, reflections and case look"),
   });
 
-  const CASE_COLORS: Choice[] = [
-    { value: "platform", label: "Platform" },
-    { value: "black", label: "Black" },
-    { value: "blue", label: "Blue" },
-    { value: "green", label: "Green" },
-    { value: "red", label: "Red" },
-  ];
+  const CASE_COLORS: Choice[] = $derived([
+    { value: "platform", label: tr("Platform") },
+    { value: "black", label: tr("Black") },
+    { value: "blue", label: tr("Blue") },
+    { value: "green", label: tr("Green") },
+    { value: "red", label: tr("Red") },
+  ]);
   const LOGO_SIZES: Choice[] = Array.from({ length: 11 }, (_, i) => ({ value: 50 + i * 10, label: `${50 + i * 10}%` }));
   /** The settings a layout can have its own value of. */
-  const LOOK: [keyof Settings["ui"]["layouts"]["wall"], string, Choice[]][] = [
+  const LOOK: [keyof Settings["ui"]["layouts"]["wall"], Key, Choice[]][] = $derived([
     ["logo_size", "Logo size", LOGO_SIZES],
     ["backlight", "Backlight", ON_OFF],
     ["reflections", "Reflections", ON_OFF],
     ["case_header", "Case header", ON_OFF],
     ["case_color", "Case colour", CASE_COLORS],
     ["glint", "Light sweep", ON_OFF],
-  ];
+  ]);
 
   function layoutRows(l: Layout): Row[] {
     return [
       ...LOOK.map(([k, label, choices]): Row => {
         const shared = choices.find((c) => c.value === settings.ui[k])?.label;
         return {
-          label,
+          label: tr(label),
           path: `/ui/layouts/${l}/${k}`,
-          choices: [{ value: null, label: `Same as all (${shared})` }, ...choices],
-          note: `${LAYOUT_LABEL[l]} only. "Same as all" follows the All layouts setting.`,
+          choices: [{ value: null, label: tr("Same as all ({value})", { value: shared ?? "" }) }, ...choices],
+          note: tr("{layout} only. “Same as all” follows the All layouts setting.", { layout: tr(LAYOUT_LABEL[l]) }),
         };
       }),
       {
-        label: "Reset this layout",
-        action: "Same as all",
+        label: tr("Reset this layout"),
+        action: tr("Same as all"),
         run: () => void toAgent({ type: "set_setting", path: `/ui/layouts/${l}`, value: Object.fromEntries(LOOK.map(([k]) => [k, null])) }),
       },
     ];
@@ -206,7 +208,7 @@
         const asking = confirmPreset === p.name;
         return {
           label: p.name,
-          action: asking ? `Press again to ${op.toLowerCase()}` : op,
+          action: !asking ? tr(op) : op === "Delete" ? tr("Press again to delete") : tr("Press again to overwrite"),
           move: (dir) => {
             confirmPreset = undefined;
             presetOp[p.name] = ((presetOp[p.name] ?? 0) + dir + PRESET_OPS.length) % PRESET_OPS.length;
@@ -224,14 +226,14 @@
             presetOp[p.name] = 0;
             void toAgent({ type: "set_setting", path: "/ui/presets", value: $state.snapshot(settings.ui.presets).filter((o) => o.name !== p.name) });
           },
-          note: "Saved look. Left/right picks Apply, Overwrite or Delete.",
+          note: tr("Saved look. Left/right picks Apply, Overwrite or Delete."),
         };
       }),
       {
-        label: "Save as preset",
-        action: "Name…",
-        run: () => onenter("Name for this preset (a saved name is replaced)", savePreset),
-        note: "Saves the look: Screen, Cases and Motion & sound, with the start view, the layouts and each layout's own look.",
+        label: tr("Save as preset"),
+        action: tr("Name…"),
+        run: () => onenter(tr("Name for this preset (a saved name is replaced)"), savePreset),
+        note: tr("Saves the look: Screen, Cases and Motion & sound, with the start view, the layouts and each layout's own look."),
       },
     ];
   }
@@ -239,7 +241,7 @@
   function layoutSwitch(l: Layout): Row {
     const start = l === settings.ui.default_layout;
     return {
-      label: LAYOUT_LABEL[l],
+      label: tr(LAYOUT_LABEL[l]),
       value: layoutsOn(settings.ui).includes(l),
       choices: ON_OFF,
       set: (on) => {
@@ -248,139 +250,139 @@
         void toAgent({ type: "set_setting", path: "/ui/hidden_layouts", value: on ? hidden : [...hidden, l] });
       },
       note: start
-        ? "The start layout is always on. Pick another start layout to switch this one off."
-        : "Off: the layout button skips it",
+        ? tr("The start layout is always on. Pick another start layout to switch this one off.")
+        : tr("Off: the layout button skips it"),
     };
   }
 
   const pages = $derived<{ title: string; rows: Row[] }[]>([
     {
-      title: "Games",
+      title: tr("Games"),
       rows: [
         {
-          label: "Start view",
+          label: tr("Start view"),
           path: "/ui/default_view",
-          choices: VIEWS.map((v) => ({ value: v, label: VIEW_LABEL[v] })),
-          note: "Sort order the launcher opens with",
+          choices: VIEWS.map((v) => ({ value: v, label: tr(VIEW_LABEL[v]) })),
+          note: tr("Sort order the launcher opens with"),
         },
         {
-          label: "Games not installed",
+          label: tr("Games not installed"),
           path: "/ui/show_uninstalled",
           choices: [
-            { value: true, label: "Show" },
-            { value: false, label: "Hide" },
+            { value: true, label: tr("Show") },
+            { value: false, label: tr("Hide") },
           ],
-          note: "Steam and Epic games you own but have not installed. The library's filter icon switches this too.",
+          note: tr("Steam and Epic games you own but have not installed. The library's filter icon switches this too."),
         },
-        { label: "Trailers", path: "/ui/trailers", choices: ON_OFF, note: "A game's store trailer plays behind its details and on top of Rows" },
-        { label: "Trailer sound", path: "/ui/trailer_sound", choices: ON_OFF, note: "The trailer behind the details plays its sound; on top of Rows it stays silent" },
+        { label: tr("Trailers"), path: "/ui/trailers", choices: ON_OFF, note: tr("A game's store trailer plays behind its details and on top of Rows") },
+        { label: tr("Trailer sound"), path: "/ui/trailer_sound", choices: ON_OFF, note: tr("The trailer behind the details plays its sound; on top of Rows it stays silent") },
         {
-          label: "Screenshots in details",
+          label: tr("Screenshots in details"),
           path: "/ui/detail_screenshots",
           choices: ON_OFF,
-          note: "A row of the store's screenshots under a game's description. Y shows them full screen either way.",
+          note: tr("A row of the store's screenshots under a game's description. Y shows them full screen either way."),
         },
         {
-          label: "Launcher while playing",
+          label: tr("Launcher while playing"),
           path: "/shell/keep_while_playing",
           choices: [
-            { value: false, label: "Closed" },
-            { value: true, label: "Kept running" },
+            { value: false, label: tr("Closed") },
+            { value: true, label: tr("Kept running") },
           ],
-          note: "Closed gives the game the launcher's memory; kept running, it comes back faster after the game and with Guide",
+          note: tr("Closed gives the game the launcher's memory; kept running, it comes back faster after the game and with Guide"),
         },
         {
-          label: "After a game",
+          label: tr("After a game"),
           path: "/shell/return_after_game",
           choices: [
-            { value: true, label: "Back to sofa" },
-            { value: false, label: "Stay on the desktop" },
+            { value: true, label: tr("Back to sofa") },
+            { value: false, label: tr("Stay on the desktop") },
           ],
         },
         {
-          label: "Steam overlay",
+          label: tr("Steam overlay"),
           path: "/shell/overlays_off/steam",
           choices: OVERLAY,
-          note: "Off, sofa turns Steam's in-game overlay off in Steam's own settings, the next time Steam is closed; back to Leave, it turns it on again",
+          note: tr("Off, sofa turns Steam's in-game overlay off in Steam's own settings, the next time Steam is closed; back to Leave, it turns it on again"),
         },
         {
-          label: "Ubisoft Connect overlay",
+          label: tr("Ubisoft Connect overlay"),
           path: "/shell/overlays_off/ubisoft",
           choices: OVERLAY,
-          note: "As Steam's: changed in Ubisoft Connect's settings while it is closed",
+          note: tr("As Steam's: changed in Ubisoft Connect's settings while it is closed"),
         },
         {
           label: "Xbox Game Bar",
           path: "/shell/overlays_off/game_bar",
           choices: OVERLAY,
-          note: "Off, the Guide button no longer opens the Game Bar as well (Windows' \"Allow your controller to open Game Bar\")",
+          note: tr("Off, the Guide button no longer opens the Game Bar as well (Windows' “Allow your controller to open Game Bar”)"),
         },
-        { label: "Game library", action: scanning ? "Scanning…" : "Rescan stores", run: () => void rescan() },
+        { label: tr("Game library"), action: scanning ? tr("Scanning…") : tr("Rescan stores"), run: () => void rescan() },
         {
-          label: "Art source",
+          label: tr("Art source"),
           path: "/ui/art_source",
           choices: [
             { value: "steamgriddb", label: "SteamGridDB" },
-            { value: "steam_store", label: "Steam store" },
+            { value: "steam_store", label: tr("Steam store") },
           ],
-          note: "Where games without art get their cover, background and logo. SteamGridDB needs a free key (Setup); a game's case editor offers the Steam store's either way.",
+          note: tr("Where games without art get their cover, background and logo. SteamGridDB needs a free key (Setup); a game's case editor offers the Steam store's either way."),
         },
       ],
     },
     {
-      title: "Layouts",
+      title: tr("Layouts"),
       rows: [
         {
-          label: "Start layout",
+          label: tr("Start layout"),
           path: "/ui/default_layout",
-          choices: LAYOUTS.map((l) => ({ value: l, label: LAYOUT_LABEL[l] })),
-          note: "The layout the launcher opens with",
+          choices: LAYOUTS.map((l) => ({ value: l, label: tr(LAYOUT_LABEL[l]) })),
+          note: tr("The layout the launcher opens with"),
         },
         ...LAYOUTS.map(layoutSwitch),
         {
-          label: "Desktop layout",
+          label: tr("Desktop layout"),
           path: "/ui/desktop_window",
           choices: [
-            { value: false, label: "Full screen" },
-            { value: true, label: "Window" },
+            { value: false, label: tr("Full screen") },
+            { value: true, label: tr("Window") },
           ],
-          note: "In a window you move and size it yourself (sofa remembers where). With a game running, Guide still shows its menu full screen.",
+          note: tr("In a window you move and size it yourself (sofa remembers where). With a game running, Guide still shows its menu full screen."),
         },
       ],
     },
     {
-      title: "Screen",
+      title: tr("Screen"),
       rows: [
         {
-          label: "Text size",
+          label: tr("Text size"),
           path: "/ui/text_size",
           choices: [
-            { value: "normal", label: "Normal" },
-            { value: "large", label: "Large" },
-            { value: "larger", label: "Larger" },
+            { value: "normal", label: tr("Normal") },
+            { value: "large", label: tr("Large") },
+            { value: "larger", label: tr("Larger") },
           ],
-          note: "All of sofa's text; the art on the cases stays as it is",
+          note: tr("All of sofa's text; the art on the cases stays as it is"),
         },
         {
-          label: "High contrast",
+          label: tr("High contrast"),
           path: "/ui/contrast",
           choices: ON_OFF,
-          note: "Full-bright text, firmer lines and a thicker focus frame. On by itself when Windows asks for more contrast",
+          note: tr("Full-bright text, firmer lines and a thicker focus frame. On by itself when Windows asks for more contrast"),
         },
         {
-          label: "Button hints",
+          label: tr("Button hints"),
           path: "/ui/hints",
           choices: [
-            { value: "top", label: "Top" },
-            { value: "bottom", label: "Bottom" },
-            { value: "hidden", label: "Hidden" },
+            { value: "top", label: tr("Top") },
+            { value: "bottom", label: tr("Bottom") },
+            { value: "hidden", label: tr("Hidden") },
           ],
         },
         {
-          label: "Button icons",
+          label: tr("Button icons"),
           path: "/ui/glyphs",
           choices: [
-            { value: null, label: "Match controller" },
+            { value: null, label: tr("Match controller") },
             { value: "xbox", label: "Xbox" },
             { value: "playstation", label: "PlayStation" },
             { value: "nintendo", label: "Nintendo" },
@@ -388,226 +390,237 @@
           ],
         },
         {
-          label: "Shortcut badges",
+          label: tr("Shortcut badges"),
           path: "/ui/shortcut_badges",
           choices: ON_OFF,
-          note: "The selected icon shows the button or key that does the same from anywhere",
+          note: tr("The selected icon shows the button or key that does the same from anywhere"),
         },
         {
-          label: "Clock",
+          label: tr("Clock"),
           path: "/ui/clock",
           choices: [
-            { value: "h24", label: "24-hour" },
-            { value: "h12", label: "12-hour" },
-            { value: "off", label: "Off" },
+            { value: "h24", label: tr("24-hour") },
+            { value: "h12", label: tr("12-hour") },
+            { value: "off", label: tr("Off") },
           ],
         },
         {
-          label: "sofa logo",
+          label: tr("sofa logo"),
           path: "/ui/wordmark",
           choices: [
-            { value: "both", label: "Icon and name" },
-            { value: "icon", label: "Icon" },
-            { value: "text", label: "Name" },
+            { value: "both", label: tr("Icon and name") },
+            { value: "icon", label: tr("Icon") },
+            { value: "text", label: tr("Name") },
           ],
-          note: "The logo top left",
+          note: tr("The logo top left"),
         },
-        { label: "Game count", path: "/ui/game_count", choices: ON_OFF },
+        { label: tr("Game count"), path: "/ui/game_count", choices: ON_OFF },
         {
-          label: "Background blur",
+          label: tr("Background blur"),
           path: "/ui/background_blur",
           min: 0,
           max: 100,
           step: 10,
-          show: (v) => (v ? `${v}%` : "Off"),
-          note: "Softens the game's art behind the cases",
+          show: (v) => (v ? `${v}%` : tr("Off")),
+          note: tr("Softens the game's art behind the cases"),
         },
         {
-          label: "Dim when idle",
+          label: tr("Dim when idle"),
           path: "/ui/idle_dim",
           choices: [
-            { value: 0, label: "Never" },
-            ...[5, 10, 15, 30, 60].map((m) => ({ value: m, label: `After ${m} min` })),
+            { value: 0, label: tr("Never") },
+            ...[5, 10, 15, 30, 60].map((m) => ({ value: m, label: tr("After {n} min", { n: m }) })),
           ],
-          note: "The screen darkens when nothing is pressed for a while, easier on the TV. Any button brings it back.",
+          note: tr("The screen darkens when nothing is pressed for a while, easier on the TV. Any button brings it back."),
         },
       ],
     },
     {
-      title: "Cases",
+      title: tr("Cases"),
       rows: scope !== "all" ? [scopeRow, ...layoutRows(scope)] : [
         scopeRow,
-        { label: "Logo size", path: "/ui/logo_size", min: 50, max: 150, step: 10, show: (v) => `${v}%` },
-        { label: "Backlight", path: "/ui/backlight", choices: ON_OFF, note: "The selected case glows in its cover's colours" },
-        { label: "Reflections", path: "/ui/reflections", choices: ON_OFF },
-        { label: "Case header", path: "/ui/case_header", choices: ON_OFF, note: "A white band with the sofa logo across the top of each cover" },
+        { label: tr("Logo size"), path: "/ui/logo_size", min: 50, max: 150, step: 10, show: (v) => `${v}%` },
+        { label: tr("Backlight"), path: "/ui/backlight", choices: ON_OFF, note: tr("The selected case glows in its cover's colours") },
+        { label: tr("Reflections"), path: "/ui/reflections", choices: ON_OFF },
+        { label: tr("Case header"), path: "/ui/case_header", choices: ON_OFF, note: tr("A white band with the sofa logo across the top of each cover") },
         {
-          label: "Case colour",
+          label: tr("Case colour"),
           path: "/ui/case_color",
           choices: CASE_COLORS,
-          note: "Platform: Xbox games in green cases, PC games in black. Change one game's case in its case editor.",
+          note: tr("Platform: Xbox games in green cases, PC games in black. Change one game's case in its case editor."),
         },
-        { label: "Light sweep", path: "/ui/glint", choices: ON_OFF, note: "A glint of light across the selected case now and then" },
+        { label: tr("Light sweep"), path: "/ui/glint", choices: ON_OFF, note: tr("A glint of light across the selected case now and then") },
         ...presetRows(),
       ],
     },
     {
-      title: "Motion & sound",
+      title: tr("Motion & sound"),
       rows: [
         {
-          label: "Case motion",
+          label: tr("Case motion"),
           path: "/ui/case_motion",
           choices: ON_OFF,
-          note: "Cases glide and tilt; off, they jump. Windows animation effects off turns all motion off.",
+          note: tr("Cases glide and tilt; off, they jump. Windows animation effects off turns all motion off."),
         },
         {
-          label: "Disc animation",
+          label: tr("Disc animation"),
           path: "/ui/disc_animation",
           choices: ON_OFF,
-          note: "At launch the case opens and the disc spins out; off, the game starts at once",
+          note: tr("At launch the case opens and the disc spins out; off, the game starts at once"),
         },
-        { label: "Fades", path: "/ui/fades", choices: ON_OFF, note: "Backgrounds and panels fade and slide in, the focus flows from button to button; off, all at once" },
+        { label: tr("Fades"), path: "/ui/fades", choices: ON_OFF, note: tr("Backgrounds and panels fade and slide in, the focus flows from button to button; off, all at once") },
         {
-          label: "Sounds",
+          label: tr("Sounds"),
           path: "/ui/sounds",
           choices: ON_OFF,
-          note: "Soft tones when you move, choose, open menus and start a game",
+          note: tr("Soft tones when you move, choose, open menus and start a game"),
         },
-        { label: "Volume", path: "/ui/volume", min: 0, max: 100, step: 10, show: (v) => `${v}%` },
+        { label: tr("Volume"), path: "/ui/volume", min: 0, max: 100, step: 10, show: (v) => `${v}%` },
       ],
     },
     {
-      title: "Controller",
+      title: tr("Controller"),
       rows: [
         {
-          label: "Console selector",
+          label: tr("Console selector"),
           path: "/shell/console_selector",
           choices: ON_OFF,
-          note: "Move through the launcher case by case. Off: with a mouse pointer.",
+          note: tr("Move through the launcher case by case. Off: with a mouse pointer."),
         },
         {
-          label: "Desktop mouse",
+          label: tr("Desktop mouse"),
           path: "/input/enabled",
           choices: ON_OFF,
-          note: "Outside the launcher and games, the controller works as mouse and keyboard",
+          note: tr("Outside the launcher and games, the controller works as mouse and keyboard"),
         },
         {
-          label: "Pointer stick",
+          label: tr("Pointer stick"),
           path: "/input/mouse_stick",
           choices: [
-            { value: "right", label: "Right" },
-            { value: "left", label: "Left" },
+            { value: "right", label: tr("Right") },
+            { value: "left", label: tr("Left") },
           ],
-          note: "The other stick scrolls",
+          note: tr("The other stick scrolls"),
         },
-        { label: "Pointer speed", path: "/input/mouse_speed", min: 100, max: 6000, step: 100, show: String },
+        { label: tr("Pointer speed"), path: "/input/mouse_speed", min: 100, max: 6000, step: 100, show: String },
         {
-          label: "Pointer size",
+          label: tr("Pointer size"),
           path: "/input/pointer_size",
           min: 50,
           max: 300,
           step: 25,
-          show: (v) => (v === 100 ? "Automatic" : `${v}%`),
-          note: "Automatic fits the screen: larger on a TV. Only while the controller moves the mouse",
+          show: (v) => (v === 100 ? tr("Automatic") : `${v}%`),
+          note: tr("Automatic fits the screen: larger on a TV. Only while the controller moves the mouse"),
         },
         {
-          label: "Precision curve",
+          label: tr("Precision curve"),
           path: "/input/mouse_curve",
           min: 1,
           max: 4,
           step: 0.25,
           show: (v) => v.toFixed(2),
-          note: "1 is linear; higher gives finer control near the centre",
+          note: tr("1 is linear; higher gives finer control near the centre"),
         },
         {
-          label: "Stick deadzone",
+          label: tr("Stick deadzone"),
           path: "/input/deadzone",
           min: 0,
           max: 0.9,
           step: 0.05,
           show: (v) => `${Math.round(v * 100)}%`,
         },
-        { label: "Scroll speed", path: "/input/scroll_speed", min: 1, max: 60, step: 1, show: String },
+        { label: tr("Scroll speed"), path: "/input/scroll_speed", min: 1, max: 60, step: 1, show: String },
         {
-          label: "On-screen keyboard",
+          label: tr("On-screen keyboard"),
           path: "/input/osk_pointer",
           choices: [
-            { value: false, label: "D-pad" },
-            { value: true, label: "Pointer" },
+            { value: false, label: tr("D-pad") },
+            { value: true, label: tr("Pointer") },
           ],
-          note: "How you type on sofa's keyboard (Y on the desktop): move between keys with the D-pad, or point at them and press A",
+          note: tr("How you type on sofa's keyboard (Y on the desktop): move between keys with the D-pad, or point at them and press A"),
         },
       ],
     },
     {
-      title: "Keyboard",
+      title: tr("Keyboard"),
       rows: [
         ...KEY_ROWS.map(([a, label]): Row => ({
-          label,
-          action: waiting === a ? "Press a key…" : keyLabel(settings.ui.keys[a]),
+          label: tr(label),
+          action: waiting === a ? tr("Press a key…") : keyLabel(settings.ui.keys[a]),
           run: () => (waiting = a),
-          note: "Select, then press the new key (Esc cancels). The arrows, Enter and Esc always work too; Ctrl+Alt+Home opens sofa from anywhere.",
+          note: tr("Select, then press the new key (Esc cancels). The arrows, Enter and Esc always work too; Ctrl+Alt+Home opens sofa from anywhere."),
         })),
         {
-          label: "Reset keys",
-          action: "WASD and Space",
+          label: tr("Reset keys"),
+          action: tr("WASD and Space"),
           run: () => void toAgent({ type: "set_setting", path: "/ui/keys", value: DEFAULT_SETTINGS.ui.keys }),
-          note: "Left hand on WASD, right hand on the mouse",
+          note: tr("Left hand on WASD, right hand on the mouse"),
         },
       ],
     },
     {
-      title: "System",
+      title: tr("System"),
       rows: [
-        { label: "Start sofa at sign-in", path: "/startup/run_at_logon", choices: ON_OFF },
-        { label: "Open the launcher at sign-in", path: "/startup/open_shell_at_logon", choices: ON_OFF },
+        {
+          label: tr("Language"),
+          path: "/ui/language",
+          choices: [
+            { value: "auto", label: tr("As Windows") },
+            // Each in its own language, so it can be found back.
+            { value: "en", label: "English" },
+            { value: "nl", label: "Nederlands" },
+          ],
+          note: tr("All of sofa's text. The PIN pad on the lock screen follows Windows; game descriptions stay as the store gives them."),
+        },
+        { label: tr("Start sofa at sign-in"), path: "/startup/run_at_logon", choices: ON_OFF },
+        { label: tr("Open the launcher at sign-in"), path: "/startup/open_shell_at_logon", choices: ON_OFF },
         ...(settings.tv
           ? [
-              { label: "TV off when the PC sleeps", path: "/tv/off_on_sleep", choices: ON_OFF },
-              { label: "TV on when the PC wakes", path: "/tv/on_on_wake", choices: ON_OFF },
+              { label: tr("TV off when the PC sleeps"), path: "/tv/off_on_sleep", choices: ON_OFF },
+              { label: tr("TV on when the PC wakes"), path: "/tv/on_on_wake", choices: ON_OFF },
             ]
           : []),
         {
-          label: "Setup",
-          action: "Run again",
+          label: tr("Setup"),
+          action: tr("Run again"),
           run: () => {
             void toAgent({ type: "set_setting", path: "/ui/setup_done", value: false });
             onclose();
           },
-          note: "The first-run guide: controller, sign-in, TV, library and covers",
+          note: tr("The first-run guide: controller, sign-in, TV, library and covers"),
         },
         updateRow,
         {
-          label: "Diagnostics",
+          label: tr("Diagnostics"),
           action: exportLabel,
           run: () => {
             if (exported === true) return;
             exported = true;
             void toAgent({ type: "export_diagnostics" });
           },
-          note: "Logs, settings (no keys or tokens) and the game list, zipped to the Desktop to send with a problem report.",
+          note: tr("Logs, settings (no keys or tokens) and the game list, zipped to the Desktop to send with a problem report."),
         },
         {
-          label: "Reset settings",
-          action: confirmReset ? "Press again to reset" : "Look and controller",
+          label: tr("Reset settings"),
+          action: confirmReset ? tr("Press again to reset") : tr("Look and controller"),
           run: () => {
             if (!confirmReset) return void (confirmReset = true);
             confirmReset = false;
             void toAgent({ type: "reset_settings" });
           },
-          note: "The Layouts, Screen, Cases, Motion & sound and Controller pages back to their defaults. Games, keys, presets, sign-in and TV settings stay.",
+          note: tr("The Layouts, Screen, Cases, Motion & sound and Controller pages back to their defaults. Games, keys, presets, sign-in and TV settings stay."),
         },
         {
-          label: "Developer mode",
+          label: tr("Developer mode"),
           path: "/ui/developer_mode",
           choices: ON_OFF,
-          note: "A demo library with every case state, to try sofa without games. Your library is untouched.",
+          note: tr("A demo library with every case state, to try sofa without games. Your library is untouched."),
         },
         {
-          label: "Showcase mode",
+          label: tr("Showcase mode"),
           path: "/ui/showcase_mode",
           choices: ON_OFF,
-          note: "Well-known games with their real covers, backgrounds and logos from the Steam store, for screenshots and videos. Your library is untouched.",
+          note: tr("Well-known games with their real covers, backgrounds and logos from the Steam store, for screenshots and videos. Your library is untouched."),
         },
       ],
     },
@@ -716,7 +729,7 @@
 <!-- Full screen: categories on the left (LB/RB or click), the page's rows on the right with the
      focused row's note in its own strip under them, so nothing overlaps. -->
 <nav class="menu-rail">
-  <h2 class="menu-title">Settings</h2>
+  <h2 class="menu-title">{tr("Settings")}</h2>
   {#each pages as p, i (p.title)}
     <button
       class={["menu-tab", { on: i === page, notice: p.rows.some((r) => r.notice) }]}
@@ -747,7 +760,7 @@
         {#if "run" in r}
           {@render shown(r.action, !!r.move)}
         {:else if "choices" in r && r.choices === ON_OFF}
-          <span class={["switch", { on: value === true }]} aria-label={value === true ? "On" : "Off"}><span></span></span>
+          <span class={["switch", { on: value === true }]} aria-label={value === true ? tr("On") : tr("Off")}><span></span></span>
         {:else if "choices" in r}
           {@render shown(r.choices.find((c) => c.value === value)?.label, true)}
         {:else}
@@ -766,7 +779,7 @@
   <!-- With a pad the launcher's own hint bar says how to close. -->
   {#if keys}
     <p class="hints menu-hints">
-      {@render icon(tool("east", "Close", XIcon, onclose))}
+      {@render icon(tool("east", tr("Close"), XIcon, onclose))}
     </p>
   {/if}
 </section>

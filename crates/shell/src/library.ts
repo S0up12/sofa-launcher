@@ -1,4 +1,5 @@
 // Library data as sent by sofa-agent (`sofa_core::library::GameTile`) and display order.
+import type { Key } from "./nl";
 
 export type Source =
   | "steam"
@@ -84,7 +85,7 @@ export function hasPadChoice(tile: GameTile | undefined): tile is GameTile {
 /** Grid orders / views, cycled with LB. */
 export const VIEWS = ["recent", "title", "played", "favorites"] as const;
 export type View = (typeof VIEWS)[number];
-export const VIEW_LABEL: Record<View, string> = {
+export const VIEW_LABEL: Record<View, Key> = {
   recent: "Recent",
   title: "A–Z",
   played: "Most played",
@@ -126,14 +127,6 @@ export function searchTiles(tiles: GameTile[], query: string): GameTile[] {
     if (words.every((w) => title.includes(w))) return true;
     return squashed.length > 1 && title.split(" ").map((w) => w[0]).join("").startsWith(squashed);
   });
-}
-
-/** "3 h 20 min played" style label; empty under a minute. */
-export function playtimeLabel(secs: number | undefined): string {
-  const min = Math.floor((secs ?? 0) / 60);
-  if (min < 1) return "";
-  const h = Math.floor(min / 60);
-  return h > 0 ? `${h} h ${min % 60} min played` : `${min} min played`;
 }
 
 /** Plastic colour per case colour choice ("platform" depends on the game). */

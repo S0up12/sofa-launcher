@@ -294,9 +294,8 @@ export type Look = {
   /** Plastic and frame colour (favourites are gold). */
   shell: string;
   dim: boolean;
-  hidden: boolean;
-  update: boolean;
-  installed: boolean;
+  /** Short texts top right on the cover (not installed, an update). */
+  badges: string[];
 };
 
 /** What a disc's print depends on besides its picture. */
@@ -1619,30 +1618,26 @@ function drawArt(g: CanvasRenderingContext2D, w: number, h: number, look: Look, 
   g.filter = "none";
 
   // Badges, right-aligned under the band, wrapping to more rows.
-  const badges: [string, string][] = [];
-  if (look.hidden) badges.push(["Hidden", "rgb(0 0 0 / 0.65)"]);
-  // Neutral like the rest (no accent colour, brand.md); the label says it.
-  if (look.update) badges.push(["Update", "rgb(0 0 0 / 0.65)"]);
-  if (!look.installed) badges.push(["Not installed", "rgb(0 0 0 / 0.65)"]);
   g.font = `600 ${2 * u}px ${family()}`;
   g.textBaseline = "middle";
   const [pad, gap, bh] = [0.8 * u, 0.6 * u, 3.2 * u];
-  const rows: [string, string, number][][] = [[]];
+  const rows: [string, number][][] = [[]];
   let rowW = 0;
-  for (const [text, bg] of badges) {
+  for (const text of look.badges) {
     const bw = g.measureText(text).width + 2 * pad;
     if (rowW && rowW + gap + bw > w - 2.8 * u) {
       rows.push([]);
       rowW = 0;
     }
-    rows.at(-1)!.push([text, bg, bw]);
+    rows.at(-1)!.push([text, bw]);
     rowW += (rowW ? gap : 0) + bw;
   }
   rows.forEach((row, r) => {
-    let x = w - 1.4 * u - row.reduce((sum, [, , bw], i) => sum + bw + (i ? gap : 0), 0);
+    let x = w - 1.4 * u - row.reduce((sum, [, bw], i) => sum + bw + (i ? gap : 0), 0);
     const y = 5.5 * u + r * (bh + gap);
-    for (const [text, bg, bw] of row) {
-      g.fillStyle = bg;
+    for (const [text, bw] of row) {
+      // Neutral like the rest (no accent colour, brand.md); the label says it.
+      g.fillStyle = "rgb(0 0 0 / 0.65)";
       g.beginPath();
       g.roundRect(x, y, bw, bh, 0.8 * u);
       g.fill();

@@ -22,7 +22,9 @@
     type Settings,
   } from "./agent";
   import { pointerMoved, type Nav } from "./grid";
+  import { tr, trCount } from "./i18n.svelte";
   import { SOURCE_LABEL, type GameTile } from "./library";
+  import type { Key } from "./nl";
 
   type Props = {
     settings: Settings;
@@ -39,7 +41,7 @@
   type Page = { title: string; text: string[]; status?: string; busy?: boolean; choices: Choice[] };
 
   const STEPS = ["controller", "signin", "tv", "library", "art", "done"] as const;
-  const STEP_LABEL: Record<(typeof STEPS)[number], string> = {
+  const STEP_LABEL: Record<(typeof STEPS)[number], Key> = {
     controller: "Controller",
     signin: "Sign-in",
     tv: "TV",
@@ -116,7 +118,7 @@
 
   function enterKey() {
     keyProblem = undefined;
-    onenter("SteamGridDB API key", (text) => {
+    onenter(tr("SteamGridDB API key"), (text) => {
       const key = text.trim().toLowerCase();
       if (!key) return;
       keyBusy = true;
@@ -140,50 +142,50 @@
   );
 
   const page: Page = $derived.by(() => {
-    const go_on = { label: "Continue", icon: ArrowRightIcon, run: next };
+    const go_on = { label: tr("Continue"), icon: ArrowRightIcon, run: next };
     switch (STEPS[step]) {
       case "controller":
         return {
-          title: "Welcome to sofa",
-          text: ["A few steps to get your couch set up. Everything works with a controller; keyboard and mouse work too."],
+          title: tr("Welcome to sofa"),
+          text: [tr("A few steps to get your couch set up. Everything works with a controller; keyboard and mouse work too.")],
           status: padConnected
-            ? `Controller connected (${PAD_NAME[padStyle]} buttons)`
-            : "No controller found. Plug one in with a USB cable, or pair it over Bluetooth: hold its pairing button, then add it in Windows.",
+            ? tr("Controller connected ({pad} buttons)", { pad: PAD_NAME[padStyle] })
+            : tr("No controller found. Plug one in with a USB cable, or pair it over Bluetooth: hold its pairing button, then add it in Windows."),
           choices: [
             go_on,
-            { label: "Open Bluetooth settings", icon: BluetoothIcon, run: () => void toAgent({ type: "open_windows_settings", page: "bluetooth" }) },
-            { label: "Skip setup", icon: SkipForwardIcon, run: finish },
+            { label: tr("Open Bluetooth settings"), icon: BluetoothIcon, run: () => void toAgent({ type: "open_windows_settings", page: "bluetooth" }) },
+            { label: tr("Skip setup"), icon: SkipForwardIcon, run: finish },
           ],
         };
       case "signin":
         return {
-          title: "Sign in with the controller",
-          text: ["At the lock screen sofa shows a number pad, so you type your Windows PIN with the controller."],
+          title: tr("Sign in with the controller"),
+          text: [tr("At the lock screen sofa shows a number pad, so you type your Windows PIN with the controller.")],
           status:
             status &&
             (status.logon_service
-              ? "The lock-screen number pad is installed."
-              : "The lock-screen number pad is not installed yet; the sofa installer adds it."),
+              ? tr("The lock-screen number pad is installed.")
+              : tr("The lock-screen number pad is not installed yet; the sofa installer adds it.")),
           choices: [
             go_on,
-            { label: "Set up a Windows PIN", icon: KeyRoundIcon, run: () => void toAgent({ type: "open_windows_settings", page: "sign_in" }) },
+            { label: tr("Set up a Windows PIN"), icon: KeyRoundIcon, run: () => void toAgent({ type: "open_windows_settings", page: "sign_in" }) },
           ],
         };
       case "tv": {
         const found = (tvs ?? []).map((tv) => ({ label: `${tv.name} · ${tv.ip}`, icon: TvIcon, run: () => pair(tv) }));
-        const look = { label: tvs ? "Search again" : "Search for TVs", icon: SearchIcon, run: search };
+        const look = { label: tvs ? tr("Search again") : tr("Search for TVs"), icon: SearchIcon, run: search };
         return {
-          title: "Your TV",
-          text: ["sofa can switch a Samsung TV on when the PC wakes and off when it sleeps. Turn the TV on; it has to be on the same network as the PC."],
+          title: tr("Your TV"),
+          text: [tr("sofa can switch a Samsung TV on when the PC wakes and off when it sleeps. Turn the TV on; it has to be on the same network as the PC.")],
           status: pairing
-            ? `Choose Allow on ${pairing.name}…`
+            ? tr("Choose Allow on {tv}…", { tv: pairing.name })
             : searching
-              ? "Looking for TVs…"
+              ? tr("Looking for TVs…")
               : (tvProblem ??
                 (settings.tv
-                  ? `Paired with the TV at ${settings.tv.ip}`
+                  ? tr("Paired with the TV at {ip}", { ip: settings.tv.ip })
                   : tvs?.length === 0
-                    ? "No TV found. Is it on, and on the same network?"
+                    ? tr("No TV found. Is it on, and on the same network?")
                     : undefined)),
           busy: !!pairing || searching,
           choices:
@@ -191,52 +193,52 @@
               ? []
               : settings.tv
                 ? [go_on, ...found, look]
-                : [...found, look, { label: "Skip", icon: SkipForwardIcon, run: next }],
+                : [...found, look, { label: tr("Skip"), icon: SkipForwardIcon, run: next }],
         };
       }
       case "library":
         return {
-          title: "Your games",
-          text: [shown.length ? `${shown.length} ${shown.length === 1 ? "game" : "games"}: ${perStore}` : "sofa looks in Steam, Epic, GOG, EA, Ubisoft, Battle.net, Rockstar and Xbox."],
+          title: tr("Your games"),
+          text: [shown.length ? `${trCount(shown.length, "{n} game", "{n} games")}: ${perStore}` : tr("sofa looks in Steam, Epic, GOG, EA, Ubisoft, Battle.net, Rockstar and Xbox.")],
           status: scanning
-            ? "Scanning your stores…"
+            ? tr("Scanning your stores…")
             : shown.length === 0
-              ? "No games found yet. Install some, then scan again."
+              ? tr("No games found yet. Install some, then scan again.")
               : undefined,
           busy: scanning,
-          choices: [go_on, { label: "Scan again", icon: RefreshCwIcon, run: () => void rescan() }],
+          choices: [go_on, { label: tr("Scan again"), icon: RefreshCwIcon, run: () => void rescan() }],
         };
       case "art":
         return {
-          title: "Covers and logos",
+          title: tr("Covers and logos"),
           text: [
-            "sofa gets covers, logos and backgrounds from SteamGridDB, a free community site with art for nearly every game, or from the Steam store (games on Steam only).",
-            "For a key: make a free account at steamgriddb.com, open Preferences, then API, and generate one.",
+            tr("sofa gets covers, logos and backgrounds from SteamGridDB, a free community site with art for nearly every game, or from the Steam store (games on Steam only)."),
+            tr("For a key: make a free account at steamgriddb.com, open Preferences, then API, and generate one."),
           ],
           status: keyBusy
-            ? "Checking the key…"
+            ? tr("Checking the key…")
             : (keyProblem ??
               (settings.ui.art_source === "steam_store"
-                ? "Using the Steam store's art; games not on Steam get a generated cover."
+                ? tr("Using the Steam store's art; games not on Steam get a generated cover.")
                 : status?.art_key
-                  ? "SteamGridDB is set up; missing art is on its way."
+                  ? tr("SteamGridDB is set up; missing art is on its way.")
                   : undefined)),
           busy: keyBusy,
           choices: keyBusy
             ? []
             : status?.art_key || settings.ui.art_source === "steam_store"
-              ? [go_on, { label: status?.art_key ? "Change key" : "Enter key", icon: KeyRoundIcon, run: enterKey }]
+              ? [go_on, { label: status?.art_key ? tr("Change key") : tr("Enter key"), icon: KeyRoundIcon, run: enterKey }]
               : [
-                  { label: "Enter key", icon: KeyRoundIcon, run: enterKey },
-                  { label: "Use Steam store art instead", icon: StoreIcon, run: steamArt },
-                  { label: "Skip", icon: SkipForwardIcon, run: next },
+                  { label: tr("Enter key"), icon: KeyRoundIcon, run: enterKey },
+                  { label: tr("Use Steam store art instead"), icon: StoreIcon, run: steamArt },
+                  { label: tr("Skip"), icon: SkipForwardIcon, run: next },
                 ],
         };
       case "done":
         return {
-          title: "All set",
-          text: ["Change any of this later in Settings."],
-          choices: [{ label: "Start", icon: CheckIcon, run: finish }],
+          title: tr("All set"),
+          text: [tr("Change any of this later in Settings.")],
+          choices: [{ label: tr("Start"), icon: CheckIcon, run: finish }],
         };
     }
   });
@@ -265,9 +267,9 @@
 
 <div class="menu">
   <div class="menu-rail">
-    <h2 class="menu-title">Setup</h2>
+    <h2 class="menu-title">{tr("Setup")}</h2>
     {#each STEPS as s, i (s)}
-      <span class={["menu-tab", { on: i === step, past: i < step }]} aria-current={i === step ? "step" : undefined}>{STEP_LABEL[s]}</span>
+      <span class={["menu-tab", { on: i === step, past: i < step }]} aria-current={i === step ? "step" : undefined}>{tr(STEP_LABEL[s])}</span>
     {/each}
   </div>
   {#key step}
