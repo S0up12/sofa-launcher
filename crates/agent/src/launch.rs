@@ -273,7 +273,7 @@ pub(crate) fn shell_open(uri: &str) -> anyhow::Result<()> {
             bail!("ShellExecuteW failed with code {code}");
         }
     }
-    tracing::info!(uri, "game launch handed to the store client");
+    tracing::info!(uri, "link handed to Windows");
     Ok(())
 }
 
@@ -324,7 +324,7 @@ fn shell_execute_exe(exe: &Path, params: &str, dir: Option<&Path>) -> anyhow::Re
         if !info.hProcess.is_invalid() {
             let pid = GetProcessId(info.hProcess);
             let _ = CloseHandle(info.hProcess);
-            tracing::info!(pid, exe = %exe.display(), "game started elevated");
+            tracing::info!(pid, exe = %exe.display(), "program started elevated");
         }
     }
     Ok(())
