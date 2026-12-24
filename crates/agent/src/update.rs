@@ -118,6 +118,7 @@ pub fn hand_off(ready: &Ready) -> Result<std::process::Child> {
     let child = std::process::Command::new(&ready.path)
         .arg("--update")
         .arg(std::process::id().to_string())
+        .arg(if sofa_core::i18n::dutch() { "nl" } else { "en" })
         // The sofa it starts afterwards must look on GitHub, not in a test folder.
         .env_remove(FROM_ENV)
         .spawn()

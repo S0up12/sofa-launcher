@@ -17,6 +17,11 @@ const $ = (id) => document.getElementById(id);
 let info = { version: "", installed: false, payload: true, update: false };
 /** After an update, sofa starts by itself once the disc has come to rest. */
 const RESTART_MS = 1600;
+/** Dutch (nl.js)? As sofa was set when it is updating, else as Windows. */
+let dutch = navigator.language.startsWith("nl");
+/** `text` in the language in use, English where there is no Dutch, its {names} filled in. */
+const tr = (text, values = {}) =>
+  ((dutch && NL[text]) || text).replace(/\{(\w+)\}/g, (all, name) => values[name] ?? all);
 let state = "ready";
 let note = "";
 let buttons = [];
@@ -25,47 +30,49 @@ let focus = 0;
 let pad = null;
 
 function render() {
-  const install = info.installed ? "Update" : "Install";
+  const version = info.version;
   const screens = {
     ready: {
-      title: `${install} sofa`,
+      title: info.installed ? tr("Update sofa") : tr("Install sofa"),
       body: info.installed
-        ? `Version ${info.version}. Your library, settings and pairings stay as they are.`
-        : `Version ${info.version}. Turns this PC into a console: controller wake, PIN sign-in, TV on and off.`,
+        ? tr("Version {version}. Your library, settings and pairings stay as they are.", { version })
+        : tr("Version {version}. Turns this PC into a console: controller wake, PIN sign-in, TV on and off.", { version }),
       buttons: [
-        { label: install, run: doInstall },
+        { label: info.installed ? tr("Update") : tr("Install"), run: doInstall },
         // The updater closed sofa: leaving must not leave the PC without it.
-        info.update ? { label: "Start sofa", run: start } : { label: "Cancel", run: close },
+        info.update ? { label: tr("Start sofa"), run: start } : { label: tr("Cancel"), run: close },
       ],
     },
     installing: {
-      title: info.installed ? "Updating…" : "Installing…",
+      title: info.installed ? tr("Updating…") : tr("Installing…"),
       // The controller cannot answer Windows' permission prompt.
       body: info.update
-        ? "Windows asks for permission first: choose Yes with the mouse, or press Alt+Y."
-        : "This takes a few seconds.",
+        ? tr("Windows asks for permission first: choose Yes with the mouse, or press Alt+Y.")
+        : tr("This takes a few seconds."),
       buttons: [],
     },
     done: info.update
-      ? { title: `sofa ${info.version} is ready`, body: "Starting sofa…", buttons: [] }
+      ? { title: tr("sofa {version} is ready", { version }), body: tr("Starting sofa…"), buttons: [] }
       : {
-          title: "sofa is ready",
-          body: "The PIN pad and controller drivers are set up too.",
+          title: tr("sofa is ready"),
+          body: tr("The PIN pad and controller drivers are set up too."),
           buttons: [
-            { label: "Start sofa", run: start },
-            { label: "Close", run: close },
+            { label: tr("Start sofa"), run: start },
+            { label: tr("Close"), run: close },
           ],
         },
     failed: {
-      title: "Setup did not finish",
-      body: "Nothing was changed that sofa needs to run.",
+      title: tr("Setup did not finish"),
+      body: tr("Nothing was changed that sofa needs to run."),
       buttons: [
-        { label: "Try again", run: doInstall },
-        info.update ? { label: "Start sofa", run: start } : { label: "Close", run: close },
+        { label: tr("Try again"), run: doInstall },
+        info.update ? { label: tr("Start sofa"), run: start } : { label: tr("Close"), run: close },
       ],
     },
   };
   const s = screens[state];
+  document.documentElement.lang = dutch ? "nl" : "en";
+  $("x").ariaLabel = tr("Close");
   $("title").textContent = s.title;
   $("body").textContent = s.body;
   $("note").textContent = note;
@@ -112,7 +119,7 @@ function hints() {
   if (!buttons.length) return footer.replaceChildren();
   const [a, b] = pad === "playstation" ? ["✕", "○"] : pad ? ["A", "B"] : ["Enter", "Esc"];
   footer.innerHTML = "";
-  for (const [key, label] of [[a, "Select"], [b, info.update ? "Start sofa" : "Close"]]) {
+  for (const [key, label] of [[a, tr("Select")], [b, info.update ? tr("Start sofa") : tr("Close")]]) {
     const span = document.createElement("span");
     const k = document.createElement("kbd");
     k.textContent = key;
@@ -133,11 +140,11 @@ async function doInstall() {
     show(
       "ready",
       info.update
-        ? "Windows asks for permission: choose Yes with the mouse, or press Alt+Y on a keyboard."
-        : "Windows needs your permission to install. Choose Yes when it asks.",
+        ? tr("Windows asks for permission: choose Yes with the mouse, or press Alt+Y on a keyboard.")
+        : tr("Windows needs your permission to install. Choose Yes when it asks."),
     );
   } else {
-    show("failed", outcome.detail ?? "");
+    show("failed", tr(outcome.detail.text, outcome.detail));
   }
 }
 
@@ -150,7 +157,7 @@ async function start() {
     await invoke("start");
   } catch (e) {
     starting = false;
-    note = String(e);
+    note = tr("Could not start sofa: {problem}", { problem: String(e) });
     render();
   }
 }
@@ -263,9 +270,10 @@ requestAnimationFrame(pollPads);
 
 invoke("info").then((i) => {
   info = i;
+  if (info.lang) dutch = info.lang === "nl";
   if (!info.payload) {
     state = "failed";
-    note = "This build of the setup has no installer inside.";
+    note = tr("This build of the setup has no installer inside.");
   }
   render();
   if (info.update && info.payload) doInstall();

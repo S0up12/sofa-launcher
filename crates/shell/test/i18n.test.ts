@@ -28,3 +28,8 @@ test("launcher: no text without Dutch, no Dutch without a text", () => {
   const files = readdirSync(new URL("../src/", import.meta.url)).filter((f) => /\.(svelte|ts)$/.test(f) && f !== "nl.ts");
   check(files.map((f) => read(`../src/${f}`)).join("\n"), nl);
 });
+
+test("setup window: the same", () => {
+  const table = new Function(`${read("../../setup/ui/nl.js")}; return NL`)() as Record<string, string>;
+  check(read("../../setup/ui/setup.js") + read("../../setup/src/main.rs"), table);
+});
