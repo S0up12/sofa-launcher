@@ -18,7 +18,7 @@ const SIDE: u32 = 128;
 /// Games per [`AgentEvent::IconsFetched`], each a library save and a message to the shell.
 const BATCH: usize = 20;
 
-/// Fetch the icons of `games` ((id, title), at least one) on a blocking thread, in batches
+/// Fetch the icons of `games` ((id, title, exe), at least one) on a blocking thread, in batches
 /// of [`AgentEvent::IconsFetched`]. A game whose lookup failed, or that has no source to
 /// ask, is left out and asked again at the next scan. Must be called inside a tokio runtime.
 pub fn fill(

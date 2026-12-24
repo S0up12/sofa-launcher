@@ -7,7 +7,6 @@
 //! allowed to grant that itself, so as a fallback this attaches our UI thread's input
 //! queue to the foreground thread for the duration of the call (the classic way around
 //! the lock), then detaches again.
-
 //!
 //! Hiding is the mirror problem: `ShowWindow(SW_HIDE)` activates nothing else, so the hidden
 //! launcher stays the "foreground" window and the agent keeps the pad out of Desktop mode.

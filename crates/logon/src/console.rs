@@ -191,7 +191,7 @@ pub fn read_line(prompt: &str) -> Result<String> {
     Ok(line.trim().to_owned())
 }
 
-/// `[y/N]` question; anything but y/yes is no.
+/// `[y/N]` question; anything but y/yes/j/ja is no.
 pub fn confirm(prompt: &str) -> Result<bool> {
     Ok(is_yes(&read_line(&format!("{prompt} [y/N] "))?))
 }

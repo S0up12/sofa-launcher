@@ -125,8 +125,7 @@ struct Cached {
     overlay: OverlaySnapshot,
 }
 
-/// The last library and scanning state the agent sent, for a front-end that loads after
-/// they arrived. Stored as Tauri managed state.
+/// The last state of each kind the agent sent, for a front-end that loads after it arrived. Stored as Tauri managed state.
 #[derive(Default)]
 pub struct LibraryCache(Mutex<Cached>);
 

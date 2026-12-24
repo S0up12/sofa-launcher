@@ -86,7 +86,8 @@ impl Library {
     /// - ignored ids are never added;
     /// - new games are appended;
     /// - existing games get their store fields refreshed (title, installed, install_dir,
-    ///   launch, update_pending) and keep their user fields;
+    ///   launch, update_pending, uninstall; playtime and last_played only go up) and keep
+    ///   their user fields;
     /// - games from a store in `scanned_sources` that the scan did not report become
     ///   `installed = false` (Manual games are never touched).
     pub fn merge_scan_for(

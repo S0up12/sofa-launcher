@@ -130,9 +130,9 @@ impl Settings {
             .try_fold(self.clone(), |s, (path, value)| s.with_change(&path, value))
     }
 
-    /// The launcher's Display and Controller settings (`/ui` but developer mode, `/input/...`
-    /// of [`SHELL_WRITABLE`]) back to their defaults. The rest stays: sign-in and TV
-    /// settings, the TV pairing, button mapping.
+    /// The launcher's Display and Controller settings (most of `/ui`, `/input/...` of
+    /// [`SHELL_WRITABLE`]) back to their defaults. The rest stays: the `/ui` fields copied
+    /// below, sign-in and TV settings, the TV pairing, button mapping.
     pub fn with_display_and_controller_defaults(&self) -> Self {
         let defaults = serde_json::to_value(Self::default()).unwrap_or_default();
         let mut s = self.clone();

@@ -13,9 +13,9 @@ import type { KeyMap, PadStyle } from "./agent";
 import { tr } from "./i18n.svelte";
 
 /** An icon button: pressed with A when the D-pad is on it, or clicked. `b` is the pad
- *  button (or key) that does the same from anywhere, shown in its label. */
-/** `b`: the pad button that does the same; none for an icon only reached with the D-pad or mouse. */
-/** `notice`: something new behind it (a dot, until dealt with). */
+ *  button (or key) that does the same from anywhere, shown as its badge; none for an icon
+ *  only reached with the D-pad or mouse. `notice`: something new behind it (a dot, until
+ *  dealt with). */
 export type Tool = { label: string; icon: LucideIcon; b?: Button; run: () => void; fill?: boolean; hotkey?: string; notice?: boolean };
 
 export function tool(b: Button | undefined, label: string, icon: LucideIcon, run: () => void, fill = false): Tool {

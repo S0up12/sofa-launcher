@@ -62,7 +62,7 @@
   $effect(() => onUpdate((u) => (update = u)));
   const updateRow = $derived<Row>({
     label: tr("Updates"),
-    // A dot (here, on its tab and on Settings'' icon) until the new version is installed.
+    // A dot (here, on its tab and on Settings' icon) until the new version is installed.
     notice: !!update?.available,
     action: !update
       ? "…"

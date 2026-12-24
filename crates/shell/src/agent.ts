@@ -20,7 +20,6 @@ export type PadStyle = "xbox" | "playstation" | "nintendo" | "steam_deck";
 /** What a key can stand for: a move or a pad button (see glyphs' `Button`). */
 export type KeyAction = "up" | "down" | "left" | "right" | "south" | "east" | "west" | "north" | "lb" | "rb" | "ls" | "rs" | "rt" | "lt" | "start" | "select";
 export type KeyMap = Record<KeyAction, string>;
-/** The agent's settings as the launcher menu sees them (`sofa_core::settings`, no secrets). */
 /** The look settings a layout can have its own value for (`null`: the general one). */
 export type LayoutLook = {
   logo_size: number | null;
@@ -39,6 +38,7 @@ const NO_LOOK: LayoutLook = {
   glint: null,
 };
 
+/** The agent's settings as the launcher menu sees them (`sofa_core::settings`, no secrets). */
 export type Settings = {
   /** What `ui.language` comes down to, as the agent sees Windows' language. */
   dutch: boolean;
@@ -126,7 +126,7 @@ export type Settings = {
   tv: { ip: string; mac: string; off_on_sleep: boolean; on_on_wake: boolean } | null;
 };
 
-/** Until the agent's settings arrive (and in the browser preview, plus a TV). */
+/** Until the agent's settings arrive (and in the browser preview). */
 export const DEFAULT_SETTINGS: Settings = {
   dutch: navigator.language.startsWith("nl"),
   ui: {
@@ -291,7 +291,7 @@ export function setDemo(kind: "demo" | "showcase" | false): void {
 
 const mockListeners = new Set<(games: GameTile[]) => void>();
 const mockScanListeners = new Set<(active: boolean) => void>();
-/** A real store trailer (Portal 2) for the demo games. */
+/** Real store screenshots and a trailer (Portal 2) for the demo games. */
 const MOCK_SHOTS = [
   "f3f6787d74739d3b2ec8a484b5c994b3d31ef325",
   "6a4f5afdaa98402de9cf0b59fed27bab3256a6f4",

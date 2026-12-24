@@ -170,7 +170,7 @@ export function span(focused: number, layout: StageLayout, anchor = focused): [n
 }
 
 /** The flat wall (Desktop) between the header and the title bar, and its floor line (as
- *  `.desktop` in Carousel), in vh from the top; the narrowest case, the most per row (a wider
+ *  `.flat` in Carousel), in vh from the top; the narrowest case, the most per row (a wider
  *  window gets larger cases) and the gaps, in vh. */
 const FLAT = { top: 15, bottom: 88, floor: 73, minW: 11.6, maxCols: 8, gapX: 2, gapY: 2.6 };
 /** The focused case stands this far forward, clear of its neighbours, and this much larger. */
@@ -1635,7 +1635,7 @@ function drawArt(g: CanvasRenderingContext2D, w: number, h: number, look: Look, 
     let x = w - 1.4 * u - row.reduce((sum, [, bw], i) => sum + bw + (i ? gap : 0), 0);
     const y = 5.5 * u + r * (bh + gap);
     for (const [text, bw] of row) {
-      // Neutral like the rest (no accent colour, brand.md); the label says it.
+      // Neutral like the rest (no accent colour); the label says it.
       g.fillStyle = "rgb(0 0 0 / 0.65)";
       g.beginPath();
       g.roundRect(x, y, bw, bh, 0.8 * u);

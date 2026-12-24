@@ -1,4 +1,4 @@
-//! Sleep, restart and shut down the PC (tray menu, later the shell's power menu).
+//! Sleep, restart and shut down the PC (tray menu, the shell's power menu).
 //!
 //! All three need `SeShutdownPrivilege`, which standard users hold but is disabled by
 //! default, so it is enabled on the process token first. Blocking calls: run them off the

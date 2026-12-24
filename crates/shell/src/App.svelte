@@ -1,11 +1,8 @@
 <script lang="ts">
   // Launcher: the game library from sofa-agent as a 3D carousel of cases, driven by `nav`
   // events. In a browser, where a mock library stands in for the agent, the keyboard does
-  // the same: arrows, Enter (play), Escape (close), F (favourite), H (hide/unhide),
-  // S (show hidden), V (view), L (layout), P (controller), A (art), O (settings), R (rescan),
-  // G (Guide overlay), / (search; then type, Enter done, Escape cancel). In the case editor
-  // / searches SteamGridDB under another name; on its Cover tab O adjusts the cover: arrows
-  // move it, V / S zoom, P fill, Enter saves.
+  // the same: arrows, Enter, the keys of `settings.ui.keys` (Settings > Keyboard), F5 (rescan)
+  // and, in a browser only, G (Guide overlay).
   import { tick, untrack } from "svelte";
   import {
     DEFAULT_SETTINGS,
@@ -783,7 +780,8 @@
   let update = $state<UpdateState>();
   $effect(() => onUpdate((u) => (update = u)));
 
-  /** A switch just made (view, layout, filter, controller), fading in and out bottom right.
+  /** A switch just made (view, layout, filter, controller), fading in and out bottom left
+   *  (on the wall: bottom right).
    *  `n` restarts the fade when the same text comes again. */
   let notice = $state<{ text: string; n: number }>();
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -2568,7 +2566,7 @@
     gap: 2.5vw;
   }
 
-  /* The wordmark: glyph and lowercase Manrope 300 (brand.md). */
+  /* The wordmark: glyph and lowercase Manrope 300. */
   h1 {
     display: flex;
     align-items: center;
@@ -2594,8 +2592,8 @@
     stroke-linejoin: round;
   }
 
-  /* Takes the free space, so the buttons end up on the right. */
-  /* Wraps between the counts before it reaches the clock in the middle. */
+  /* Takes the free space, so the buttons end up on the right; wraps between the counts
+     before it reaches the clock in the middle. */
   .count {
     max-width: 26vw;
     margin-right: auto;
@@ -2628,7 +2626,7 @@
   }
 
   /* Icon buttons: just the icon; hovered, or with the D-pad on it, it lights up and
-     shows its name (and the button or key that does it from anywhere). */
+     shows the button or key that does it from anywhere. */
   .icon {
     position: relative;
     display: inline-grid;

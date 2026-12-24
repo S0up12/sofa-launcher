@@ -128,8 +128,6 @@
     editFit,
   }: Props = $props();
 
-
-  // ponytail: only Xbox has a console source; map PlayStation to blue / Nintendo to red with their sources.
   /** Every case on stage has its print. */
   export function drawn(): boolean {
     return !!stage?.drawn;
@@ -1027,13 +1025,13 @@
     gap: 1.6vh;
   }
 
-  /* A fixed box for the logo or title, so the lines under it always start at the same
-     height, whatever the logo's shape. */
   /* A logo's drop shadow reaches past its box: clipped there it showed a hard edge. */
   h2:has(> .logo) {
     overflow-clip-margin: 3vh;
   }
 
+  /* A fixed box for the logo or title, so the lines under it always start at the same
+     height, whatever the logo's shape. */
   .details h2 {
     height: 17vh;
     margin: 0 0 1vh;

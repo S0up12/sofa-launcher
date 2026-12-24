@@ -100,7 +100,7 @@ impl Kind {
     }
 }
 
-/// Command line for the helper: `"<exe>" pinpad`.
+/// Command line for the helper: `"<exe>" pinpad` or `"<exe>" keyboard`.
 pub fn helper_command_line(exe: &Path, kind: Kind) -> String {
     format!("\"{}\" {}", exe.display(), kind.subcommand())
 }

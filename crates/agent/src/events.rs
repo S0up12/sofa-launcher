@@ -1,6 +1,6 @@
 //! Everything the dispatcher reacts to, funnelled through one unbounded channel.
 //!
-//! Producers (window thread, pipe server, and later input/osk/tv) hold an [`EventSender`];
+//! Producers (window thread, pipe server, input, on-screen keyboard, TV) hold an [`EventSender`];
 //! `UnboundedSender::send` never blocks, so it is safe from plain OS threads and from
 //! inside a window procedure.
 

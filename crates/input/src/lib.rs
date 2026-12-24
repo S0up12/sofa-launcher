@@ -12,7 +12,7 @@
 //!
 //! Layout: pure logic ([`buttons`], [`keys`], `stick`, `combos`, `navrepeat`, `engine`) is
 //! unit-tested without touching the system; side effects live in `inject` (SendInput),
-//! `audio` (Core Audio volume), [`pads`] (SDL3) and `foreground` (window queries).
+//! `audio` (volume keys), [`pads`] (SDL3) and `foreground` (window queries).
 //!
 //! Combo rule worth knowing: a button used as a combo `hold` loses its normal press; its own
 //! binding fires as a tap on release, and only if no combo fired while it was held.

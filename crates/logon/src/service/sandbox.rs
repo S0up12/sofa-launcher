@@ -90,7 +90,7 @@ pub struct Launch<'a> {
     pub desktop: Option<&'a str>,
     /// Inherited std handles (the only handles inherited), or `None` for no inheritance.
     pub std: Option<StdHandles>,
-    /// Name for log lines ("helper", "TV child").
+    /// Name for log lines ("pinpad", "keyboard", "TV child").
     pub label: &'a str,
 }
 
