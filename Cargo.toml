@@ -22,3 +22,10 @@ license = "GPL-3.0-only"
 [profile.release]
 lto = true
 codegen-units = 1
+
+# For trying a change: rebuilds in seconds, slightly larger exes. Never ship it.
+[profile.quick]
+inherits = "release"
+lto = "off"
+codegen-units = 16
+incremental = true

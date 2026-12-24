@@ -83,6 +83,16 @@ cargo build --release -p sofa-agent
 Run `target\release\sofa-agent.exe --open` (or your `CARGO_TARGET_DIR`). For development,
 `npm run dev` in `crates/shell` serves the interface in a browser with a demo library.
 
+To try a change in seconds instead of minutes, build with the `quick` profile (about 7 s for both
+parts after a small Rust edit, against 2.5 minutes). It is never shipped. The two exes end up next to
+each other in `target\quick`:
+
+```powershell
+npm run build --prefix crates/shell
+cargo build --profile quick -p sofa-shell --features tauri/custom-protocol
+cargo build --profile quick -p sofa-agent
+```
+
 Checks: `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`,
 `cargo fmt --check` and `npm run check` in `crates/shell`.
 
