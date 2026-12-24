@@ -134,7 +134,7 @@ pub(crate) fn cursor_display_height() -> Option<(i32, Option<f32>)> {
         let height = info.rcMonitor.bottom - info.rcMonitor.top;
         let (mut x, mut y) = (0u32, 0u32);
         let known = GetDpiForMonitor(monitor, MDT_RAW_DPI, &mut x, &mut y).is_ok() && y > 0;
-        Some((height, known.then(|| height as f32 / y as f32)))
+        Some((height, known.then_some(height as f32 / y as f32)))
     }
 }
 

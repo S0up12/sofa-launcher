@@ -1,4 +1,5 @@
 // Tile-by-tile focus movement for the launcher grid (console selector style).
+import type { Key } from "./nl";
 
 /** Navigation input forwarded by sofa-agent (`sofa_core::ipc::Nav`, snake_case). */
 export type Nav =
@@ -61,7 +62,7 @@ export type StageLayout = (typeof STAGE_LAYOUTS)[number];
  *  Desktop: a game list beside a flat wall that scrolls up and down (`flatGrid`). */
 export const LAYOUTS = [...STAGE_LAYOUTS, "rows", "desktop"] as const;
 export type Layout = (typeof LAYOUTS)[number];
-export const LAYOUT_LABEL: Record<Layout, string> = {
+export const LAYOUT_LABEL: Record<Layout, Key> = {
   coverflow: "Coverflow",
   shelf: "Shelf",
   wall: "Wall",

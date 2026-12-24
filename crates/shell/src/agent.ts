@@ -40,6 +40,8 @@ const NO_LOOK: LayoutLook = {
 };
 
 export type Settings = {
+  /** What `ui.language` comes down to, as the agent sees Windows' language. */
+  dutch: boolean;
   ui: {
     /** Sort order and layout the launcher opens with. */
     default_view: View;
@@ -47,6 +49,7 @@ export type Settings = {
     /** Layouts the layout button skips (see `layoutsOn`). */
     hidden_layouts: Layout[];
     hints: "top" | "bottom" | "hidden";
+    language: "auto" | "en" | "nl";
     text_size: "normal" | "large" | "larger";
     contrast: boolean;
     clock: "off" | "h24" | "h12";
@@ -125,11 +128,13 @@ export type Settings = {
 
 /** Until the agent's settings arrive (and in the browser preview, plus a TV). */
 export const DEFAULT_SETTINGS: Settings = {
+  dutch: navigator.language.startsWith("nl"),
   ui: {
     default_view: "title",
     default_layout: "coverflow",
     hidden_layouts: [],
     hints: "bottom",
+    language: "auto",
     text_size: "normal",
     contrast: false,
     clock: "h24",
@@ -534,6 +539,8 @@ function mockSetSetting(path: string, value: unknown): void {
   const keys = path.split("/").slice(1);
   const last = keys.pop()!;
   (getAt(mockSettings, "/" + keys.join("/")) as Record<string, unknown>)[last] = value;
+  const { language } = mockSettings.ui;
+  mockSettings.dutch = language === "auto" ? DEFAULT_SETTINGS.dutch : language === "nl";
   for (const listener of mockSettingsListeners) listener(structuredClone(mockSettings));
 }
 
@@ -774,8 +781,8 @@ export async function toAgent(msg: AgentCommand): Promise<void> {
     if (msg.type === "set_settings") for (const [path, value] of msg.changes) mockSetSetting(path, value);
     mockSetupCommand(msg);
     if (msg.type === "reset_settings") {
-      const { developer_mode, showcase_mode } = mockSettings.ui;
-      mockSettings.ui = { ...structuredClone(DEFAULT_SETTINGS.ui), developer_mode, showcase_mode };
+      const { language, developer_mode, showcase_mode } = mockSettings.ui;
+      mockSettings.ui = { ...structuredClone(DEFAULT_SETTINGS.ui), language, developer_mode, showcase_mode };
       mockSettings.input = structuredClone(DEFAULT_SETTINGS.input);
       for (const listener of mockSettingsListeners) listener(structuredClone(mockSettings));
     }

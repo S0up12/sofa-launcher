@@ -38,6 +38,7 @@ pub(crate) enum Command {
     Toggle,
     Input(OskInput),
     Pad(PadStyle),
+    Dutch(bool),
 }
 
 /// From the window.

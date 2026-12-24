@@ -7,6 +7,7 @@ use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use sofa_core::i18n::tr;
 use sofa_core::ipc::{FoundTv, Secret, WindowsPage};
 use sofa_core::settings::{TvBrand, TvSettings};
 use sofa_tv::{DeviceInfo, MacAddr, SamsungTv};
@@ -133,12 +134,12 @@ pub fn pair_tv(ip: String, mac: String, events: EventSender) {
                 Ok(Ok(token)) => token,
                 Ok(Err(e)) => {
                     tracing::warn!("TV pairing failed: {e}");
-                    return Err(
-                        "The TV did not allow sofa. Try again and choose Allow on the TV."
-                            .to_owned(),
-                    );
+                    return Err(tr(
+                        "The TV did not allow sofa. Try again and choose Allow on the TV.",
+                    )
+                    .to_owned());
                 }
-                Err(_) => return Err("No answer from the TV in time. Is it on?".to_owned()),
+                Err(_) => return Err(tr("No answer from the TV in time. Is it on?").to_owned()),
             };
             Ok(TvSettings {
                 brand: TvBrand::SamsungTizen,
@@ -160,14 +161,16 @@ pub fn save_art_key(data_dir: Option<PathBuf>, key: Secret, events: EventSender)
     tokio::task::spawn_blocking(move || {
         let key = key.0.trim().to_owned();
         let result = (|| {
-            let dir = data_dir.ok_or("sofa has no data folder")?;
+            let dir = data_dir.ok_or_else(|| tr("sofa has no data folder"))?;
             if let Err(e) = crate::steamgriddb::check_key(&key) {
                 tracing::warn!("SteamGridDB key refused: {e:#}");
-                return Err("SteamGridDB did not accept this key (or could not be reached)");
+                return Err(tr(
+                    "SteamGridDB did not accept this key (or could not be reached)",
+                ));
             }
             sofa_core::secret::store(&dir, crate::steamgriddb::SECRET, &key).map_err(|e| {
                 tracing::error!("SteamGridDB key not saved: {e:#}");
-                "The key could not be saved"
+                tr("The key could not be saved")
             })?;
             tracing::info!("SteamGridDB key saved");
             Ok(())

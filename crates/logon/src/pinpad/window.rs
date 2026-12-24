@@ -7,6 +7,7 @@
 use std::cell::Cell;
 
 use anyhow::{Context, Result};
+use sofa_core::i18n::tr;
 use sofa_core::settings::PadStyle;
 use sofa_draw::icons::{self, PadButton};
 use sofa_draw::{self as draw, Align, MEDIUM, Painter, SEMIBOLD, theme};
@@ -245,7 +246,7 @@ fn frame(
         let n = dots_shown(view.digits);
         if n == 0 {
             c.text(
-                "Enter your PIN",
+                tr("Enter your PIN"),
                 header,
                 hint * 1.25,
                 SEMIBOLD,
@@ -293,7 +294,10 @@ fn frame(
         }
 
         let footer = rect(l.footer_rect());
-        let hints = [(PadButton::South, "Select"), (PadButton::Select, "Hide")];
+        let hints = [
+            (PadButton::South, tr("Select")),
+            (PadButton::Select, tr("Hide")),
+        ];
         let (glyph, gap) = (hint * 1.6, hint * 1.6);
         let width = |text| Ok(glyph + hint * 0.3 + c.text_width(text, hint, MEDIUM)?);
         let widths = hints

@@ -2,8 +2,9 @@
 //! is the NSIS installer embedded at build time, run silently and elevated; uninstalling
 //! stays with Windows' Apps list (the NSIS uninstaller).
 //!
-//! `--update <pid>`: started by sofa's updater (sofa-agent with that pid, which quits). The
-//! window waits for it to be gone, installs without asking and starts sofa again.
+//! `--update <pid> [nl|en]`: started by sofa's updater (sofa-agent with that pid, which quits). The
+//! window waits for it to be gone, installs without asking and starts sofa again, in the
+//! language sofa was set to. The window's texts and their Dutch are in ui/ (setup.js, nl.js).
 
 // No console window in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -40,6 +41,8 @@ struct Info {
     payload: bool,
     /// Started by sofa's updater: install right away, then start sofa.
     update: bool,
+    /// The language sofa was set to ("nl" or "en"); without it the window follows Windows.
+    lang: Option<String>,
 }
 
 /// The agent pid after `--update`.
@@ -71,6 +74,7 @@ fn info() -> Info {
         installed: agent_exe().is_file(),
         payload: !PAYLOAD.is_empty(),
         update: updating().is_some(),
+        lang: updating().and_then(|_| std::env::args().nth(3)),
     }
 }
 
@@ -81,8 +85,20 @@ enum Outcome {
     Done,
     /// The user said no to Windows' permission prompt.
     Declined,
-    Failed(String),
+    /// What went wrong, in English (the front-end has the Dutch), and its {value}.
+    Failed {
+        text: &'static str,
+        value: String,
+    },
 }
+
+fn failed(text: &'static str, value: impl ToString) -> Outcome {
+    let value = value.to_string();
+    Outcome::Failed { text, value }
+}
+
+/// Windows' own words, which are in its language already.
+const AS_IS: &str = "{value}";
 
 #[tauri::command]
 async fn install(window: tauri::WebviewWindow) -> Outcome {
@@ -92,32 +108,32 @@ async fn install(window: tauri::WebviewWindow) -> Outcome {
         if let Some(pid) = updating()
             && !wait_for_agent(pid)
         {
-            return Outcome::Failed("sofa did not close for the update.".into());
+            return failed("sofa did not close for the update.", "");
         }
         run_payload(owner)
     })
     .await
-    .unwrap_or_else(|e| Outcome::Failed(e.to_string()))
+    .unwrap_or_else(|e| failed(AS_IS, e))
 }
 
 fn run_payload(owner: isize) -> Outcome {
     if PAYLOAD.is_empty() {
-        return Outcome::Failed("This build of the setup has no installer inside.".into());
+        return failed("This build of the setup has no installer inside.", "");
     }
     // A folder of our own per run. shortcut: another program of this user could swap the
     // file before it starts elevated; a signed payload checked before running closes that.
     let dir = std::env::temp_dir().join(format!("sofa-setup-{}", std::process::id()));
     let exe = dir.join("sofa-installer.exe");
     if let Err(e) = std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&exe, PAYLOAD)) {
-        return Outcome::Failed(format!("Could not unpack the installer: {e}"));
+        return failed("Could not unpack the installer: {value}", e);
     }
     let result = run_elevated(&exe, "/S", owner);
     let _ = std::fs::remove_dir_all(&dir);
     match result {
         Ok(0) => Outcome::Done,
-        Ok(code) => Outcome::Failed(format!("The installer stopped (code {code}).")),
+        Ok(code) => failed("The installer stopped (code {value}).", code),
         Err(e) if e.code() == ERROR_CANCELLED.to_hresult() => Outcome::Declined,
-        Err(e) => Outcome::Failed(e.message()),
+        Err(e) => failed(AS_IS, e.message()),
     }
 }
 
@@ -153,7 +169,7 @@ async fn start(app: tauri::AppHandle) -> Result<(), String> {
     std::process::Command::new(agent_exe())
         .arg("--open")
         .spawn()
-        .map_err(|e| format!("Could not start sofa: {e}"))?;
+        .map_err(|e| e.to_string())?;
     let _ = tauri::async_runtime::spawn_blocking(wait_for_launcher).await;
     app.exit(0);
     Ok(())

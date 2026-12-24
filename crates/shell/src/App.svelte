@@ -85,6 +85,7 @@
   import StarIcon from "@lucide/svelte/icons/star";
   import XIcon from "@lucide/svelte/icons/x";
   import MinusIcon from "@lucide/svelte/icons/minus";
+  import SpaceIcon from "@lucide/svelte/icons/space";
   import SquareIcon from "@lucide/svelte/icons/square";
   import CopyIcon from "@lucide/svelte/icons/copy";
   import ZoomInIcon from "@lucide/svelte/icons/zoom-in";
@@ -99,6 +100,8 @@
   import { navSound, play, type Sound } from "./sounds";
   import { glyph, KEY_ICON, keyLabel, tool, type Button, type Tool } from "./glyphs";
   import { LAYOUT_LABEL, WALL_ROWS, lapsTo, lastTop, layoutsOn, moveFocus, moveInLayout, moveInRows, pointerMoved, scrolledWall, shiftedWall, topFor, type Layout, type Nav, type Spot } from "./grid";
+  import { locale, setDutch, tr, trCount } from "./i18n.svelte";
+  import type { Key } from "./nl";
   import {
     FEATURED,
     featuredTiles,
@@ -534,8 +537,8 @@
     const group = (id: string, name: string, list: GameTile[]) =>
       list.map((tile, i): Entry => ({ key: `${id}:${tile.id}`, tile, group: i ? undefined : name }));
     return [
-      ...group("fav", "Favourites", favs),
-      ...group("all", view === "favorites" ? "Favourites" : showHidden ? "All and hidden games" : "All games", tiles),
+      ...group("fav", tr("Favourites"), favs),
+      ...group("all", view === "favorites" ? tr("Favourites") : showHidden ? tr("All and hidden games") : tr("All games"), tiles),
     ];
   });
   /** The D-pad's line in the list (zone "list"); elsewhere the focused game's is marked. */
@@ -590,7 +593,7 @@
   }
 
   const time = $derived(
-    now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: settings.ui.clock === "h12" }),
+    now.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit", hour12: settings.ui.clock === "h12" }),
   );
 
   /** Spotlight: rounds of its loop so far, so the strip glides on past the last game. */
@@ -701,7 +704,7 @@
   /** The mouse picked the row: the list stays where it is (it scrolls for the pad). */
   let trophyMouse = false;
   const earnedOn = (s: number) =>
-    s ? new Date(s * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "Earned";
+    s ? new Date(s * 1000).toLocaleDateString(locale(), { day: "numeric", month: "short", year: "numeric" }) : tr("Earned");
 
   function trophiesNav(nav: Nav) {
     const n = trophyList.length;
@@ -793,7 +796,7 @@
 
   function nextView() {
     view = VIEWS[(VIEWS.indexOf(view) + 1) % VIEWS.length];
-    notify(VIEW_LABEL[view]);
+    notify(tr(VIEW_LABEL[view]));
     home();
   }
 
@@ -801,7 +804,7 @@
     const on = layoutsOn(settings.ui);
     layout = on[(on.indexOf(layout) + 1) % on.length];
     lap = 0;
-    notify(LAYOUT_LABEL[layout]);
+    notify(tr(LAYOUT_LABEL[layout]));
     // Rows opens on its banner.
     if (lined) {
       lineId = FEATURED;
@@ -811,18 +814,24 @@
 
   function toggleShowHidden() {
     showHidden = !showHidden;
-    notify(showHidden ? "Hidden games" : "Games");
+    notify(showHidden ? tr("Hidden games") : tr("Games"));
     if (!tiles.some((t) => t.id === focusedId)) home();
   }
 
   function toggleUninstalled() {
     const all = !settings.ui.show_uninstalled;
-    notify(all ? "All games" : "Installed games");
+    notify(all ? tr("All games") : tr("Installed games"));
     void toAgent({ type: "set_setting", path: "/ui/show_uninstalled", value: all });
   }
 
   // --- Search: a letter board for the pad; a keyboard types directly ---
   const KEYS = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890", " ", "⌫", "Done"];
+  /** Drawn, not written: a word outgrows its key in some languages and text sizes. */
+  const KEY_ICONS: Record<string, { icon: LucideIcon; label: Key }> = {
+    " ": { icon: SpaceIcon, label: "Space" },
+    "⌫": { icon: DeleteIcon, label: "Delete" },
+    Done: { icon: CheckIcon, label: "Done" },
+  };
   const KEY_COLUMNS = 13;
   const QUERY_MAX = 30;
 
@@ -898,7 +907,7 @@
   let overlay = $state<Overlay | undefined>(undefined);
   let overlayFocus = $state(0);
   const POWER_MODES: PowerMode[] = ["efficiency", "balanced", "performance"];
-  const POWER_LABEL: Record<PowerMode, string> = {
+  const POWER_LABEL: Record<PowerMode, Key> = {
     efficiency: "Best efficiency",
     balanced: "Balanced",
     performance: "Best performance",
@@ -914,28 +923,28 @@
     const sleepNow = () => void toAgent({ type: "power", action: "sleep" });
     if (sleepSoon) {
       return [
-        { label: "Stay awake", run: resume, group: "Sleeping in a minute" },
-        { label: "Sleep now", run: sleepNow },
+        { label: tr("Stay awake"), run: resume, group: tr("Sleeping in a minute") },
+        { label: tr("Sleep now"), run: sleepNow },
       ];
     }
     return [
-      { label: "Resume", run: resume, group: "Game" },
+      { label: tr("Resume"), run: resume, group: tr("Game") },
       {
-        label: "Close game",
+        label: tr("Close game"),
         // The game gets the front: some ask to confirm in their own menu. sofa is the
         // backdrop behind it; the disc goes back in when the agent says the game is gone.
         run: () => void closeGame().then(() => (overlay = undefined)),
       },
       {
-        label: "Library",
+        label: tr("Library"),
         // The game keeps running: so does its disc. A or B goes back to it.
         run: () => (overlay = undefined),
       },
       ...(mode
         ? [
             {
-              label: "Power mode",
-              value: POWER_LABEL[mode],
+              label: tr("Power mode"),
+              value: tr(POWER_LABEL[mode]),
               group: "PC",
               run: () => {
                 const next = POWER_MODES[(POWER_MODES.indexOf(mode) + 1) % POWER_MODES.length];
@@ -944,18 +953,18 @@
             },
           ]
         : []),
-      { label: "Swap display", run: () => void toAgent({ type: "swap_display" }), group: mode ? undefined : "PC" },
-      { label: "Sleep", run: sleepNow, group: "Power" },
+      { label: tr("Swap display"), run: () => void toAgent({ type: "swap_display" }), group: mode ? undefined : "PC" },
+      { label: tr("Sleep"), run: sleepNow, group: tr("Power") },
       {
-        label: "Sleep timer",
-        value: sleepMinutes === undefined ? "Off" : `${sleepMinutes} min`,
+        label: tr("Sleep timer"),
+        value: sleepMinutes === undefined ? tr("Off") : `${sleepMinutes} min`,
         run: () => {
           const minutes = SLEEP_TIMES.find((t) => t > (sleepMinutes ?? 0)) ?? null;
           void toAgent({ type: "set_sleep_timer", minutes });
         },
       },
-      { label: "Restart", run: () => void toAgent({ type: "power", action: "restart" }) },
-      { label: "Shut down", run: () => void toAgent({ type: "power", action: "shut_down" }) },
+      { label: tr("Restart"), run: () => void toAgent({ type: "power", action: "restart" }) },
+      { label: tr("Shut down"), run: () => void toAgent({ type: "power", action: "shut_down" }) },
     ];
   });
 
@@ -982,7 +991,7 @@
   function openLauncher(l: Launcher) {
     stores = undefined;
     // Longer than other notices: a client that is not running yet takes a while.
-    notify(`Opening ${LAUNCHER_LABEL[l]}…`, 6000);
+    notify(tr("Opening {app}…", { app: LAUNCHER_LABEL[l] }), 6000);
     void toAgent({ type: "open_launcher", launcher: l });
   }
 
@@ -998,9 +1007,9 @@
   // SteamGridDB choices) and its case colour ---
   type PickerKind = ArtKind | "case";
   const ART_KINDS: PickerKind[] = ["grid", "disc", "hero", "logo", "case"];
-  const ART_LABEL: Record<PickerKind, string> = { grid: "Cover", disc: "Disc", hero: "Background", logo: "Logo", case: "Case" };
+  const ART_LABEL: Record<PickerKind, Key> = { grid: "Cover", disc: "Disc", hero: "Background", logo: "Logo", case: "Case" };
   /** What West puts back, per tab. */
-  const RESET_LABEL: Record<PickerKind, string> = {
+  const RESET_LABEL: Record<PickerKind, Key> = {
     grid: "Generated cover",
     disc: "The cover on the disc",
     hero: "No background",
@@ -1089,11 +1098,11 @@
     if (!p) return [];
     const press = (nav: Nav) => () => picker && pickerNav(picker, nav);
     return some(
-      (p.kind === "grid" || p.kind === "disc") && canFit(p.id, p.kind === "disc") && tool("north", "Adjust", CropIcon, press("settings")),
-      p.kind === "case" && tool("south", "Use colour", CheckIcon, press("accept")),
-      tool("west", p.kind === "grid" ? "Generated cover" : p.kind === "disc" ? "Use the cover" : p.kind === "case" ? "Automatic" : "None", RotateCcwIcon, press("west")),
-      p.kind !== "case" && tool("rt", "Search", SearchIcon, press("search")),
-      tool("east", "Done", XIcon, press("back")),
+      (p.kind === "grid" || p.kind === "disc") && canFit(p.id, p.kind === "disc") && tool("north", tr("Adjust"), CropIcon, press("settings")),
+      p.kind === "case" && tool("south", tr("Use colour"), CheckIcon, press("accept")),
+      tool("west", p.kind === "grid" ? tr("Generated cover") : p.kind === "disc" ? tr("Use the cover") : p.kind === "case" ? tr("Automatic") : tr("None"), RotateCcwIcon, press("west")),
+      p.kind !== "case" && tool("rt", tr("Search"), SearchIcon, press("search")),
+      tool("east", tr("Done"), XIcon, press("back")),
     );
   });
 
@@ -1112,24 +1121,24 @@
 
   const barTools = $derived(
     some(
-      tool("rt", "Search", SearchIcon, () => libraryAction("search")),
-      tool("lb", VIEW_LABEL[view], ListFilterIcon, () => libraryAction("left_shoulder")),
-      tool("lt", settings.ui.show_uninstalled ? "All games" : "Installed games", settings.ui.show_uninstalled ? LibraryIcon : HardDriveIcon, toggleUninstalled),
-      layoutsOn(settings.ui).length > 1 && tool("ls", LAYOUT_LABEL[layout], LAYOUT_ICON[layout], () => libraryAction("layout")),
-      tool("rb", showHidden ? "Back to games" : "Hidden games", showHidden ? ArrowLeftIcon : EyeOffIcon, () =>
+      tool("rt", tr("Search"), SearchIcon, () => libraryAction("search")),
+      tool("lb", tr(VIEW_LABEL[view]), ListFilterIcon, () => libraryAction("left_shoulder")),
+      tool("lt", settings.ui.show_uninstalled ? tr("All games") : tr("Installed games"), settings.ui.show_uninstalled ? LibraryIcon : HardDriveIcon, toggleUninstalled),
+      layoutsOn(settings.ui).length > 1 && tool("ls", tr(LAYOUT_LABEL[layout]), LAYOUT_ICON[layout], () => libraryAction("layout")),
+      tool("rb", showHidden ? tr("Back to games") : tr("Hidden games"), showHidden ? ArrowLeftIcon : EyeOffIcon, () =>
         libraryAction("right_shoulder"),
       ),
       launchers.length > 0 &&
         !playing &&
         !midGame &&
-        tool(undefined, launchers.length === 1 ? `Open ${LAUNCHER_LABEL[launchers[0]]}` : "Launchers", StoreIcon, () => {
+        tool(undefined, launchers.length === 1 ? tr("Open {app}", { app: LAUNCHER_LABEL[launchers[0]] }) : tr("Launchers"), StoreIcon, () => {
           if (launchers.length === 1) openLauncher(launchers[0]);
           else stores = { at: 0 };
         }),
-      { ...tool("north", "Settings", SettingsIcon, () => libraryAction("settings")), notice: !!update?.available },
+      { ...tool("north", tr("Settings"), SettingsIcon, () => libraryAction("settings")), notice: !!update?.available },
       // In a window its own close button is the one.
       (!!query || !windowed) &&
-        tool("east", query ? "Clear search" : keys ? "Close · Ctrl+Alt+Home opens sofa again" : "Close", XIcon, () =>
+        tool("east", query ? tr("Clear search") : keys ? tr("Close · Ctrl+Alt+Home opens sofa again") : tr("Close"), XIcon, () =>
           libraryAction("back"),
         ),
     ),
@@ -1139,13 +1148,13 @@
     const t = focusedTile;
     if (!t) return [];
     return some(
-      tool("start", t.favorite ? "Unfavourite" : "Favourite", StarIcon, () => libraryAction("menu"), t.favorite),
-      tool("select", t.hidden ? "Unhide" : "Hide", t.hidden ? EyeIcon : EyeOffIcon, () => libraryAction("view")),
-      tool("rs", "Case editor", ImageIcon, () => libraryAction("art")),
+      tool("start", t.favorite ? tr("Unfavourite") : tr("Favourite"), StarIcon, () => libraryAction("menu"), t.favorite),
+      tool("select", t.hidden ? tr("Unhide") : tr("Hide"), t.hidden ? EyeIcon : EyeOffIcon, () => libraryAction("view")),
+      tool("rs", tr("Case editor"), ImageIcon, () => libraryAction("art")),
       hasPadChoice(t) &&
         tool(
           "west",
-          `Controller: ${t.direct_pad ? "direct" : "as Xbox"}${t.pad_manual ? "" : " (auto)"}${vigemMissing && padStyle === "playstation" && !t.direct_pad ? " · needs ViGEmBus: winget install ViGEm.ViGEmBus" : ""}`,
+          `${t.direct_pad ? tr("Controller direct") : tr("Controller as Xbox")}${t.pad_manual ? "" : ` (${tr("auto")})`}${vigemMissing && padStyle === "playstation" && !t.direct_pad ? ` · ${tr("needs ViGEmBus: winget install ViGEm.ViGEmBus")}` : ""}`,
           Gamepad2Icon,
           () => libraryAction("west"),
         ),
@@ -1157,15 +1166,15 @@
     if (!t) return [];
     return some(
       canInstall(t) &&
-        tool("south", t.installed ? "Play" : "Install", t.installed ? PlayIcon : DownloadIcon, () => detailsNav("accept")),
-      tool("start", t.favorite ? "Unfavourite" : "Favourite", StarIcon, () => detailsNav("menu"), t.favorite),
-      !!t.about?.screenshots?.length && tool("north", "Screenshots", ImagesIcon, () => detailsNav("settings")),
+        tool("south", t.installed ? tr("Play") : tr("Install"), t.installed ? PlayIcon : DownloadIcon, () => detailsNav("accept")),
+      tool("start", t.favorite ? tr("Unfavourite") : tr("Favourite"), StarIcon, () => detailsNav("menu"), t.favorite),
+      !!t.about?.screenshots?.length && tool("north", tr("Screenshots"), ImagesIcon, () => detailsNav("settings")),
       !!trophyList.length &&
-        tool("select", `Achievements ${trophyCount} / ${trophyList.length}`, TrophyIcon, () => detailsNav("view")),
+        tool("select", `${tr("Achievements")} ${trophyCount} / ${trophyList.length}`, TrophyIcon, () => detailsNav("view")),
       t.installed &&
         t.uninstall &&
-        tool("west", uninstallAsk === t.id ? "Press again to uninstall" : "Uninstall", TrashIcon, () => detailsNav("west")),
-      tool("east", "Back", ArrowLeftIcon, () => detailsNav("back")),
+        tool("west", uninstallAsk === t.id ? tr("Press again to uninstall") : tr("Uninstall"), TrashIcon, () => detailsNav("west")),
+      tool("east", tr("Back"), ArrowLeftIcon, () => detailsNav("back")),
     );
   });
   // A game's details open on Play.
@@ -1654,7 +1663,7 @@
         return;
       case "west":
         if (!hasPadChoice(tile)) return;
-        notify(tile.direct_pad ? "Controller as Xbox" : "Controller direct");
+        notify(tile.direct_pad ? tr("Controller as Xbox") : tr("Controller direct"));
         void setDirectPad(tile.id, !tile.direct_pad);
         return;
       case "back":
@@ -1878,6 +1887,7 @@
   );
   $effect(() =>
     onSettings((s) => {
+      setDutch(s.dutch);
       // The start view and layout apply once, when the first settings arrive.
       if (!settingsSeen) {
         settingsSeen = true;
@@ -1928,7 +1938,7 @@
     }}
   >
     <t.icon fill={t.fill ? "currentColor" : "none"} aria-hidden="true" />
-    {#if t.notice}<span class="notice-dot" aria-label="New"></span>{/if}
+    {#if t.notice}<span class="notice-dot" aria-label={tr("New")}></span>{/if}
     {#if settings.ui.shortcut_badges && t.b}
       {#if style === "keyboard"}
         {@const k = t.hotkey ?? settings.ui.keys[t.b]}
@@ -1978,22 +1988,24 @@
   <!-- With a keyboard only the field: it types. -->
   {#if !keys}<div class="keys">
     {#each KEYS as k, i (k)}
+      {@const drawn = KEY_ICONS[k]}
       <button
-        class={["key", { focused: i === keyFocus, word: k.length > 1 || k === " " }]}
+        class={["key", { focused: i === keyFocus }]}
         tabindex="-1"
+        aria-label={drawn && tr(drawn.label)}
         onmousemove={(e) => pointerMoved(e) && (keyFocus = i)}
         onclick={() => {
           keyFocus = i;
           boardNav(board, "accept");
-        }}>{k === " " ? "Space" : k}</button
+        }}>{#if drawn}<drawn.icon size="1.2em" />{:else}{k}{/if}</button
       >
     {/each}
   </div>{/if}
   <p class="hints">
-    {#if keys}<span class="dim">Type on the keyboard</span>{:else}<span>{@render key("south")} Type</span>{/if}
-    {@render act("west", "Delete", DeleteIcon, "Backspace")}
-    {@render act("start", "Done", CheckIcon, "Enter")}
-    {@render act("east", "Cancel", XIcon)}
+    {#if keys}<span class="dim">{tr("Type on the keyboard")}</span>{:else}<span>{@render key("south")} {tr("Type")}</span>{/if}
+    {@render act("west", tr("Delete"), DeleteIcon, "Backspace")}
+    {@render act("start", tr("Done"), CheckIcon, "Enter")}
+    {@render act("east", tr("Cancel"), XIcon)}
   </p>
 {/snippet}
 
@@ -2012,16 +2024,16 @@
     }}
   >
     <Drop at={winAt} motion={motion.fades} />
-    <button class:on={winAt === 0} aria-label="Minimise" onmouseenter={() => (winAt = 0)} onclick={() => void getCurrentWindow().minimize()}><MinusIcon /></button>
+    <button class:on={winAt === 0} aria-label={tr("Minimise")} onmouseenter={() => (winAt = 0)} onclick={() => void getCurrentWindow().minimize()}><MinusIcon /></button>
     <button
       class:on={winAt === 1}
-      aria-label={maximized ? "Restore" : "Maximise"}
+      aria-label={maximized ? tr("Restore") : tr("Maximise")}
       onmouseenter={() => (winAt = 1)}
       onclick={() => void getCurrentWindow().toggleMaximize()}
     >
       {#if maximized}<CopyIcon />{:else}<SquareIcon />{/if}
     </button>
-    <button class:on={winAt === 2} aria-label="Close" onmouseenter={() => (winAt = 2)} onclick={() => void hideWindow()}><XIcon /></button>
+    <button class:on={winAt === 2} aria-label={tr("Close")} onmouseenter={() => (winAt = 2)} onclick={() => void hideWindow()}><XIcon /></button>
   </div>
 {/if}
 
@@ -2098,7 +2110,7 @@
     {#snippet banner(_: GameTile)}
       <div class="buttons">
         <Drop at={zone === "games" ? bannerButton : -1} motion={motion.fades} />
-        {#each [{ label: "Play", Icon: PlayIcon }, { label: "More info", Icon: InfoIcon }] as { label, Icon }, i (label)}
+        {#each [{ label: tr("Play"), Icon: PlayIcon }, { label: tr("More info"), Icon: InfoIcon }] as { label, Icon }, i (label)}
           <button
             class={{ on: zone === "games" && bannerButton === i }}
             tabindex="-1"
@@ -2145,14 +2157,14 @@
     </h1>
     <span class="count">
       {#if query && !typing}
-        <span class="query">“{query}”</span> · {tiles.length} of {visibleCount}
+        <span class="query">“{query}”</span> · {tr("{n} of {total}", { n: tiles.length, total: visibleCount })}
       {:else if loaded && settings.ui.game_count}
         <!-- Showing the hidden games too: the counts take them in. -->
         {@const total = showHidden ? shown.length : visibleCount}
         {@const installed = showHidden ? shown.filter((g) => g.installed).length : installedCount}
-        {total} {total === 1 ? "game" : "games"}
-        {#if installed !== total}<span class="dim">· {installed} installed</span>{/if}
-        {#if hiddenCount > 0}<span class="dim">· {hiddenCount} hidden</span>{/if}
+        {trCount(total, "{n} game", "{n} games")}
+        {#if installed !== total}<span class="dim">· {tr("{n} installed", { n: installed })}</span>{/if}
+        {#if hiddenCount > 0}<span class="dim">· {tr("{n} hidden", { n: hiddenCount })}</span>{/if}
       {/if}
     </span>
     {#if !fitEdit && !selected && !discOut && !panel && (!typing || listSearch)}
@@ -2165,7 +2177,7 @@
       </nav>
     {/if}
     {#if artBusy.length}
-      <span class="busy"><span class="spinner"></span>Getting {artBusy.length > 1 ? "art" : ART_LABEL[artBusy[0].kind].toLowerCase()}…</span>
+      <span class="busy"><span class="spinner"></span>{tr("Getting {what}…", { what: tr(artBusy.length > 1 ? "Art" : ART_LABEL[artBusy[0].kind]).toLowerCase() })}</span>
     {/if}
     {#if settings.ui.clock !== "off"}<span class="clock">{time}</span>{/if}
   </header>
@@ -2195,21 +2207,21 @@
   {#if loaded && tiles.length === 0}
     <p class={["empty", { desk }]}>
       {#if scanning}
-        <span class="busy"><span class="spinner"></span>Scanning…</span>
+        <span class="busy"><span class="spinner"></span>{tr("Scanning…")}</span>
       {:else if query}
-        No games match “{query}”
+        {tr("No games match “{query}”", { query })}
       {:else if showHidden}
-        No games — press {glyph(style, "rb", settings.ui.keys).label} to go back
+        {tr("No games — press {key} to go back", { key: glyph(style, "rb", settings.ui.keys).label })}
       {:else if view === "favorites"}
-        No favourites — press {glyph(style, "start", settings.ui.keys).label} on a game, or {glyph(style, "lb", settings.ui.keys).label} for all games
+        {tr("No favourites — press {star} on a game, or {view} for all games", { star: glyph(style, "start", settings.ui.keys).label, view: glyph(style, "lb", settings.ui.keys).label })}
       {:else}
-        No games found — install Steam/Epic/GOG games, then rescan in Settings
+        {tr("No games found — install Steam/Epic/GOG games, then rescan in Settings")}
       {/if}
     </p>
   {/if}
   {#if typing && !listSearch}
     <div class="panel search">
-      {@render letterBoard(searchBoard, query, `${tiles.length} ${tiles.length === 1 ? "game" : "games"}`)}
+      {@render letterBoard(searchBoard, query, trCount(tiles.length, "{n} game", "{n} games"))}
     </div>
   {:else if fitEdit}
     {@const game = fitEdit.disc && games.find((g) => g.id === fitEdit?.id)}
@@ -2218,18 +2230,18 @@
     {/if}
     <footer>
       <p class="hints">
-        <span class="dim">Adjust {fitEdit.disc ? "disc" : "cover"}</span>
+        <span class="dim">{fitEdit.disc ? tr("Adjust disc") : tr("Adjust cover")}</span>
         {#if keys}
-          <span><kbd>{["up", "left", "down", "right"].map((a) => keyLabel(settings.ui.keys[a as KeyAction])).join("")}</kbd> Move</span>
-          {@render act("lb", "Zoom out", ZoomOutIcon)}
-          {@render act("rb", "Zoom in", ZoomInIcon)}
+          <span><kbd>{["up", "left", "down", "right"].map((a) => keyLabel(settings.ui.keys[a as KeyAction])).join("")}</kbd> {tr("Move")}</span>
+          {@render act("lb", tr("Zoom out"), ZoomOutIcon)}
+          {@render act("rb", tr("Zoom in"), ZoomInIcon)}
         {:else}
-          <span>{@render key("ls")} Move</span>
-          <span>{@render key("rs")}{@render key("lb")}{@render key("rb")} Zoom</span>
+          <span>{@render key("ls")} {tr("Move")}</span>
+          <span>{@render key("rs")}{@render key("lb")}{@render key("rb")} {tr("Zoom")}</span>
         {/if}
-        {@render act("west", "Fill", ExpandIcon)}
-        {@render act("south", "Done", CheckIcon)}
-        {@render act("east", "Cancel", XIcon)}
+        {@render act("west", tr("Fill"), ExpandIcon)}
+        {@render act("south", tr("Done"), CheckIcon)}
+        {@render act("east", tr("Cancel"), XIcon)}
       </p>
     </footer>
   {/if}
@@ -2248,34 +2260,34 @@
   {/if}
   <!-- The case editor shows all its buttons itself. -->
   {#if !keys && settings.ui.hints !== "hidden" && !typing && !fitEdit && !picker && !(onBanner && !selected && !playing)}
-    <p class={["legend", settings.ui.hints, { beside: (desk || lined) && !selected && !playing }]}><span>{@render key("south")} Select</span><span>{@render key("east")} Back</span></p>
+    <p class={["legend", settings.ui.hints, { beside: (desk || lined) && !selected && !playing }]}><span>{@render key("south")} {tr("Select")}</span><span>{@render key("east")} {tr("Back")}</span></p>
   {/if}
   {/if}
   {#if overlay}
     <!-- The Guide menu, over the game: the same menu look as Settings. -->
     <div class={["menu guide", { solid: overlay.minimized }]}>
       <nav class="menu-rail">
-        <h2 class="menu-title">Now playing</h2>
+        <h2 class="menu-title">{tr("Now playing")}</h2>
         <p class="menu-subject">{overlay.game}</p>
       </nav>
       <section class="menu-page">
         <div class="guide-rows">
           {@render menuRows(overlayItems, overlayFocus, (i) => (overlayFocus = i))}
         </div>
-        <p class="hints menu-hints">{@render icon(tool("east", sleepSoon ? "Stay awake" : "Resume", PlayIcon, () => handleNav("back")))}</p>
+        <p class="hints menu-hints">{@render icon(tool("east", sleepSoon ? tr("Stay awake") : tr("Resume"), PlayIcon, () => handleNav("back")))}</p>
       </section>
     </div>
   {:else if stores}
     <div class="overlay">
       <div class="menu">
         <nav class="menu-rail">
-          <h2 class="menu-title">Launchers</h2>
+          <h2 class="menu-title">{tr("Launchers")}</h2>
         </nav>
         <section class="menu-page">
           <div class="guide-rows">
             {@render menuRows(storeItems, clampi(stores.at, storeItems.length), (i) => (stores = { at: i }))}
           </div>
-          <p class="hints menu-hints">{@render icon(tool("east", "Back", ArrowLeftIcon, () => handleNav("back")))}</p>
+          <p class="hints menu-hints">{@render icon(tool("east", tr("Back"), ArrowLeftIcon, () => handleNav("back")))}</p>
         </section>
       </div>
     </div>
@@ -2305,7 +2317,7 @@
             <img
               class="full"
               src={shots.list[shots.at]}
-              alt="Screenshot {shots.at + 1} of {shots.list.length}"
+              alt={tr("Screenshot {n} of {total}", { n: shots.at + 1, total: shots.list.length })}
               decoding="async"
               style:transition={motion.fades ? null : "none"}
               onload={(e) => e.currentTarget.classList.add("loaded")}
@@ -2316,17 +2328,17 @@
       </div>
       <p class="hints">
         <span class="dim">{shots.at + 1} / {shots.list.length}</span>
-        {@render icon(tool("lb", "Previous", ChevronLeftIcon, () => handleNav("left")))}
-        {@render icon(tool("rb", "Next", ChevronRightIcon, () => handleNav("right")))}
-        {@render icon(tool("east", "Back", ArrowLeftIcon, () => handleNav("back")))}
+        {@render icon(tool("lb", tr("Previous"), ChevronLeftIcon, () => handleNav("left")))}
+        {@render icon(tool("rb", tr("Next"), ChevronRightIcon, () => handleNav("right")))}
+        {@render icon(tool("east", tr("Back"), ArrowLeftIcon, () => handleNav("back")))}
       </p>
     </div>
   {:else if trophyAt !== undefined}
     <div class="menu trophies">
       <nav class="menu-rail">
-        <h2 class="menu-title">Achievements</h2>
+        <h2 class="menu-title">{tr("Achievements")}</h2>
         <p class="menu-subject">{focusedTile?.title}</p>
-        <p class="trophy-count">{trophyCount} / {trophyList.length} earned</p>
+        <p class="trophy-count">{tr("{n} / {total} earned", { n: trophyCount, total: trophyList.length })}</p>
       </nav>
       <section class="menu-page">
         <ol class="trophy-rows">
@@ -2343,7 +2355,7 @@
             >
               {#if a.icon}<img src={a.icon} alt="" loading="lazy" />{:else}<span class="no-icon"><TrophyIcon /></span>{/if}
               <div>
-                <strong>{a.hidden && a.unlocked === null ? "Hidden achievement" : a.name}</strong>
+                <strong>{a.hidden && a.unlocked === null ? tr("Hidden achievement") : a.name}</strong>
                 {#if a.description}<span>{a.description}</span>{/if}
               </div>
               <span class="when">{a.unlocked === null ? "" : earnedOn(a.unlocked)}</span>
@@ -2351,7 +2363,7 @@
           {/each}
         </ol>
         <p class="menu-hints">
-          {@render icon(tool("east", "Back", ArrowLeftIcon, () => handleNav("back")))}
+          {@render icon(tool("east", tr("Back"), ArrowLeftIcon, () => handleNav("back")))}
         </p>
       </section>
     </div>
@@ -2359,13 +2371,13 @@
     <div class="overlay">
       <div class="menu picker">
         <nav class="menu-rail">
-          <h2 class="menu-title">Case editor</h2>
+          <h2 class="menu-title">{tr("Case editor")}</h2>
           <p class="menu-subject">{picker.title}</p>
           {#each ART_KINDS as kind (kind)}
             <button
               class={["menu-tab", { on: kind === picker.kind, edited: edits[kind] !== undefined || (kind === "grid" && edits.fit !== undefined) || (kind === "disc" && edits.discFit !== undefined) }]}
               tabindex="-1"
-              onclick={() => picker && kind !== picker.kind && openPicker(picker, kind)}>{ART_LABEL[kind]}</button
+              onclick={() => picker && kind !== picker.kind && openPicker(picker, kind)}>{tr(ART_LABEL[kind])}</button
             >
           {/each}
           {#if !keys}<p class="menu-turn">{@render key("lb")}{@render key("rb")}</p>{/if}
@@ -2374,7 +2386,7 @@
         <section class="menu-page menu-in">
         {#if picker.draft !== undefined}
           <div class="board">
-            {@render letterBoard(artBoard(picker), picker.draft, "Search SteamGridDB · nothing typed: automatic")}
+            {@render letterBoard(artBoard(picker), picker.draft, tr("Search SteamGridDB · nothing typed: automatic"))}
           </div>
         {:else if picker.paint}
           {@const paint = picker.paint}
@@ -2386,7 +2398,7 @@
                   <button
                     class={["preset", { focused: paint.row === 0 && i === pickerFocus, picked: edits.case != null && caseHex(edits.case) === caseHex(color) }]}
                     tabindex="-1"
-                    aria-label="Colour {i + 1}"
+                    aria-label={tr("Colour {n}", { n: i + 1 })}
                     style:background={caseHex(color)}
                     onmousemove={(e) => {
                       if (!pointerMoved(e) || !picker) return;
@@ -2399,7 +2411,7 @@
               </div>
               {#each SLIDERS as slider, i (slider.label)}
                 <label class={["slider", { focused: paint.row === i + 1 }]}>
-                  <span>{slider.label}</span>
+                  <span>{tr(slider.label)}</span>
                   <input
                     type="range"
                     min="0"
@@ -2421,7 +2433,7 @@
               <button
                 class={["thumb", { focused: i === pickerFocus, picked: picker.kind !== "case" && edits[picker.kind] === choice.id }]}
                 tabindex="-1"
-                aria-label="{ART_LABEL[picker.kind]} {i + 1}"
+                aria-label="{tr(ART_LABEL[picker.kind])} {i + 1}"
                 onclick={() => picker && useArt(picker, choice.id)}
                 onmousemove={(e) => {
                   if (!pointerMoved(e) || !picker) return;
@@ -2457,13 +2469,13 @@
         {:else}
           <p class="status">
             {#if !picker.art}
-              <span class="busy"><span class="spinner"></span>Looking up art…</span>
+              <span class="busy"><span class="spinner"></span>{tr("Looking up art…")}</span>
             {:else if picker.art.problem}
               {picker.art.problem}
             {:else if picker.search && !picker.art.game}
-              SteamGridDB has no game called “{picker.search}”
+              {tr("SteamGridDB has no game called “{name}”", { name: picker.search })}
             {:else}
-              SteamGridDB has no {ART_LABEL[picker.kind].toLowerCase()} for this game
+              {tr("SteamGridDB has no {what} for this game", { what: tr(ART_LABEL[picker.kind]).toLowerCase() })}
             {/if}
           </p>
         {/if}
@@ -2471,9 +2483,9 @@
         <div class="picker-foot">
           <p class="source">
             {#if picker.draft !== undefined}
-              Search SteamGridDB under another name
+              {tr("Search SteamGridDB under another name")}
             {:else if edits[picker.kind] === null}
-              {RESET_LABEL[picker.kind]}
+              {tr(RESET_LABEL[picker.kind])}
             {:else if picker.kind !== "case" && picker.art?.game}
               SteamGridDB: {picker.art.game}
             {/if}
@@ -2583,10 +2595,16 @@
   }
 
   /* Takes the free space, so the buttons end up on the right. */
+  /* Wraps between the counts before it reaches the clock in the middle. */
   .count {
-    flex: 1;
+    max-width: 26vw;
+    margin-right: auto;
     font-size: calc(2.4vh * var(--text-scale));
+    line-height: 1.2;
     opacity: 0.85;
+  }
+
+  .count .dim {
     white-space: nowrap;
   }
 
@@ -3093,10 +3111,6 @@
     font-size: calc(2.2vh * var(--text-scale));
     font-weight: 600;
     cursor: pointer;
-  }
-
-  .key.word {
-    font-size: calc(1.8vh * var(--text-scale));
   }
 
   .key.focused {

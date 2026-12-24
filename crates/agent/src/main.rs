@@ -48,7 +48,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use anyhow::Context;
-use sofa_core::{paths, settings};
+use sofa_core::{i18n, paths, settings};
 
 use crate::dispatcher::{Dispatcher, Engines};
 use crate::events::{AgentEvent, EventSender};
@@ -126,6 +126,8 @@ fn run(data_dir: Option<std::path::PathBuf>) -> anyhow::Result<()> {
             settings::Settings::default()
         }
     };
+
+    i18n::set_dutch(settings.ui.language.is_dutch());
 
     if let Err(e) = autostart::sync(settings.startup.run_at_logon) {
         tracing::warn!("start at sign-in not updated: {e:#}");
