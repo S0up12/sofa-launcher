@@ -85,6 +85,7 @@
   import StarIcon from "@lucide/svelte/icons/star";
   import XIcon from "@lucide/svelte/icons/x";
   import MinusIcon from "@lucide/svelte/icons/minus";
+  import SpaceIcon from "@lucide/svelte/icons/space";
   import SquareIcon from "@lucide/svelte/icons/square";
   import CopyIcon from "@lucide/svelte/icons/copy";
   import ZoomInIcon from "@lucide/svelte/icons/zoom-in";
@@ -825,6 +826,12 @@
 
   // --- Search: a letter board for the pad; a keyboard types directly ---
   const KEYS = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890", " ", "⌫", "Done"];
+  /** Drawn, not written: a word outgrows its key in some languages and text sizes. */
+  const KEY_ICONS: Record<string, { icon: LucideIcon; label: Key }> = {
+    " ": { icon: SpaceIcon, label: "Space" },
+    "⌫": { icon: DeleteIcon, label: "Delete" },
+    Done: { icon: CheckIcon, label: "Done" },
+  };
   const KEY_COLUMNS = 13;
   const QUERY_MAX = 30;
 
@@ -1981,14 +1988,16 @@
   <!-- With a keyboard only the field: it types. -->
   {#if !keys}<div class="keys">
     {#each KEYS as k, i (k)}
+      {@const drawn = KEY_ICONS[k]}
       <button
-        class={["key", { focused: i === keyFocus, word: k.length > 1 || k === " " }]}
+        class={["key", { focused: i === keyFocus }]}
         tabindex="-1"
+        aria-label={drawn && tr(drawn.label)}
         onmousemove={(e) => pointerMoved(e) && (keyFocus = i)}
         onclick={() => {
           keyFocus = i;
           boardNav(board, "accept");
-        }}>{k === " " ? tr("Space") : k === "Done" ? tr("Done") : k}</button
+        }}>{#if drawn}<drawn.icon size="1.2em" />{:else}{k}{/if}</button
       >
     {/each}
   </div>{/if}
@@ -2586,10 +2595,16 @@
   }
 
   /* Takes the free space, so the buttons end up on the right. */
+  /* Wraps between the counts before it reaches the clock in the middle. */
   .count {
-    flex: 1;
+    max-width: 26vw;
+    margin-right: auto;
     font-size: calc(2.4vh * var(--text-scale));
+    line-height: 1.2;
     opacity: 0.85;
+  }
+
+  .count .dim {
     white-space: nowrap;
   }
 
@@ -3096,10 +3111,6 @@
     font-size: calc(2.2vh * var(--text-scale));
     font-weight: 600;
     cursor: pointer;
-  }
-
-  .key.word {
-    font-size: calc(1.8vh * var(--text-scale));
   }
 
   .key.focused {

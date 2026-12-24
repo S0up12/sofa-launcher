@@ -267,7 +267,7 @@ export const nl = {
   "Saved look. Left/right picks Apply, Overwrite or Delete.": "Opgeslagen stijl. Kies met links/rechts Toepassen, Overschrijven of Verwijderen.",
   "Save as preset": "Stijl opslaan",
   "Name…": "Naam…",
-  "Name for this preset (a saved name is replaced)": "Naam voor deze stijl (een bestaande naam wordt vervangen)",
+  "Name for this preset (a saved name is replaced)": "Naam (bestaande wordt vervangen)",
   "Saves the look: Screen, Cases and Motion & sound, with the start view, the layouts and each layout's own look.":
     "Bewaart hoe sofa eruitziet: Scherm, Hoesjes en Beweging en geluid, met de startweergave, de indelingen en hun eigen stijl.",
 
