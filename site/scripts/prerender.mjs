@@ -20,7 +20,7 @@ try {
   if (!html.includes('<div id="app"></div>')) throw new Error("prerender: #app placeholder not found");
   html = html
     .replace('<div id="app"></div>', `<div id="app">${body}</div>`)
-    .replace("</head>", `<script type="application/ld+json">${JSON.stringify(ld).replaceAll("<", "\u003c")}</script></head>`);
+    .replace("</head>", `<script type="application/ld+json">${JSON.stringify(ld).replaceAll("<", "\\u003c")}</script></head>`);
   writeFileSync(file, html);
   console.log("prerendered dist/index.html");
 } finally {
