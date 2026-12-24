@@ -72,11 +72,11 @@
     /** `playing`'s disc was already out when this shell started. */
     restored?: boolean;
     /** Buttons under the details. */
-    actions?: Snippet<[GameTile]>;
+    actions?: Snippet;
     /** Buttons under the focused game's title. */
-    tools?: Snippet<[GameTile]>;
+    tools?: Snippet;
     /** Play and More info in the banner over the rows. */
-    banner?: Snippet<[GameTile]>;
+    banner?: Snippet;
     /** A disc went out of its case, or is back in. */
     ondisc?: (out: boolean) => void;
     /** The banner showed its game long enough: on to the next. */
@@ -549,7 +549,7 @@
           {/each}
         </div>
       {/if}
-      {@render actions?.(tile)}
+      {@render actions?.()}
     </section>
   {:else if tile && featured}
     {#key tile.id}
@@ -560,7 +560,7 @@
         </p>
         {#if facts}<p class="meta">{facts}</p>{/if}
         {#if tile.about?.summary}<p class="summary">{tile.about.summary}</p>{/if}
-        {@render banner?.(tile)}
+        {@render banner?.()}
       </section>
     {/key}
     {#if featured.length > 1}
@@ -582,7 +582,7 @@
     <div class="info">
       {@render name(tile!)}
       <p>{meta}</p>
-      {@render tools?.(tile!)}
+      {@render tools?.()}
     </div>
   {/if}
 </div>
@@ -1094,13 +1094,6 @@
     object-fit: cover;
     border-radius: 0.8vh;
     box-shadow: 0 0.4vh 1.6vh rgb(0 0 0 / 0.5);
-  }
-
-  .details :global(.hints) {
-    margin: 3vh 0 0;
-    justify-content: flex-start;
-    font-size: calc(2.4vh * var(--text-scale));
-    opacity: 0.9;
   }
 
   /* Starting a game: its open case in the middle, the title under it. */

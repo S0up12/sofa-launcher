@@ -48,6 +48,6 @@
   svg { width: 32px; height: 32px; fill: none; stroke: var(--focus); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; margin-bottom: 1rem; }
   h3 { margin: 0 0 0.5rem; font-size: 1.15rem; font-weight: 600; color: var(--ink); }
   p { margin: 0; color: var(--ink-muted); font-size: 0.98rem; }
-  @media (max-width: 860px) { .grid { grid-template-columns: repeat(2, 1fr); } .wide { grid-column: span 2; } }
+  @media (max-width: 860px) { .grid { grid-template-columns: repeat(2, 1fr); } }
   @media (max-width: 560px) { .grid { grid-template-columns: 1fr; } .wide { grid-column: auto; } }
 </style>

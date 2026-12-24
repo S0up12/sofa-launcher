@@ -756,7 +756,7 @@
           if (i === sel) el.scrollIntoView({ block: "nearest" });
         }}
       >
-        <span class="label">{r.label}{#if r.notice}<span class="notice-dot"></span>{/if}</span>
+        <span>{r.label}{#if r.notice}<span class="notice-dot"></span>{/if}</span>
         {#if "run" in r}
           {@render shown(r.action, !!r.move)}
         {:else if "choices" in r && r.choices === ON_OFF}

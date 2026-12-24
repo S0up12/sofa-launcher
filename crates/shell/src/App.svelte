@@ -2101,13 +2101,13 @@
     asleep={gameUp || dimmed}
     hidden={!!overlay || menu || !!stores || !!shots || trophyAt !== undefined}
   >
-    {#snippet actions(_: GameTile)}
-      <div class="row down">
+    {#snippet actions()}
+      <div class="row">
         <Drop at={clampi(detailAt, detailTools.length)} motion={motion.fades} />
         {#each detailTools as t, i (t.label)}{@render icon(t, i === clampi(detailAt, detailTools.length), () => (detailAt = i))}{/each}
       </div>
     {/snippet}
-    {#snippet banner(_: GameTile)}
+    {#snippet banner()}
       <div class="buttons">
         <Drop at={zone === "games" ? bannerButton : -1} motion={motion.fades} />
         {#each [{ label: tr("Play"), Icon: PlayIcon }, { label: tr("More info"), Icon: InfoIcon }] as { label, Icon }, i (label)}
@@ -2130,9 +2130,9 @@
         {/each}
       </div>
     {/snippet}
-    {#snippet tools(_: GameTile)}
+    {#snippet tools()}
       {#if !panel && !fitEdit && (!typing || listSearch)}
-        <div class={["row", { down: layout === "shelf" || layout === "spotlight" }]} inert={discOut}>
+        <div class="row" inert={discOut}>
           <Drop at={zone === "tools" ? clampi(toolAt, gameTools.length) : -1} motion={motion.fades} />
           {#each gameTools as t, i (t.label)}{@render icon(t, zone === "tools" && i === clampi(toolAt, gameTools.length), () => {
               zone = "tools";
@@ -2168,7 +2168,7 @@
       {/if}
     </span>
     {#if !fitEdit && !selected && !discOut && !panel && (!typing || listSearch)}
-      <nav class="row bar down">
+      <nav class="row bar">
         <Drop at={zone === "bar" ? clampi(barAt, barTools.length) : -1} motion={motion.fades} />
         {#each barTools as t, i (t.label)}{@render icon(t, zone === "bar" && i === clampi(barAt, barTools.length), () => {
             zone = "bar";
@@ -2313,7 +2313,7 @@
         <!-- Each screenshot crossfades into the next. -->
         {#key shots.at}
           <div class="slide" transition:fade|global={{ duration: motion.fades ? 280 : 0 }}>
-            <img class="small" src={small(shots.list[shots.at])} alt="" />
+            <img src={small(shots.list[shots.at])} alt="" />
             <img
               class="full"
               src={shots.list[shots.at]}
@@ -2369,7 +2369,7 @@
     </div>
   {:else if picker}
     <div class="overlay">
-      <div class="menu picker">
+      <div class="menu">
         <nav class="menu-rail">
           <h2 class="menu-title">{tr("Case editor")}</h2>
           <p class="menu-subject">{picker.title}</p>
@@ -2514,7 +2514,7 @@
     />
   {/if}
   {#if entry}
-    <div class="panel search entry">{@render letterBoard(entryBoard, entry.text, entry.note)}</div>
+    <div class="panel search">{@render letterBoard(entryBoard, entry.text, entry.note)}</div>
   {/if}
   <div class={["idle-dim", { on: dimmed }]} aria-hidden="true"></div>
 </main>
@@ -3028,30 +3028,11 @@
 
   .panel {
     min-width: 30vw;
-    padding: 4vh 2.5vw;
     border-radius: 2vh;
     background: #161a24;
     display: flex;
     flex-direction: column;
-    gap: 1vh;
     box-shadow: 0 2vh 6vh rgb(0 0 0 / 0.6);
-  }
-
-  .item {
-    all: unset;
-    padding: 1.4vh 1.2vw;
-    border-radius: 1vh;
-    font-size: calc(2.6vh * var(--text-scale));
-    cursor: pointer;
-  }
-
-  .item.focused {
-    background: var(--focus);
-    color: var(--stage);
-  }
-
-  .panel .hints {
-    margin: 2vh 0 0;
   }
 
   .query {
@@ -3059,12 +3040,6 @@
   }
 
   /* Letter board docked under the carousel, which filters live above it. */
-  /* Over setup's panel. */
-  .panel.entry {
-    position: fixed;
-    z-index: 3;
-  }
-
   .panel.search {
     position: absolute;
     z-index: 2;
@@ -3124,9 +3099,8 @@
     justify-content: center;
   }
 
-  /* The picker's letter board, in place of the strip (same height: the panel keeps its size). */
+  /* The picker's letter board, in place of the strip. */
   .board {
-    height: 36vh;
     display: grid;
     justify-content: center;
     align-content: center;

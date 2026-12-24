@@ -347,13 +347,12 @@ const GLINT_START = 0.75 * GLINT_EVERY;
 const OMEGA = 14;
 const ZETA = 0.75;
 
-/** A case's parts: the tray, the spine, and the lid that turns to open. */
+/** A case's parts: `meshes` (tray, spine, lid), and the lid that turns to open. */
 type Hinge = {
   root: THREE.Group;
   /** Pivots on the front edge of the spine. */
   lid: THREE.Group;
   lidMesh: THREE.Mesh;
-  tray: THREE.Mesh;
   meshes: THREE.Mesh[];
 };
 
@@ -777,7 +776,7 @@ export class Stage {
     sp.add(s, lp);
     const root = new THREE.Group();
     root.add(t, sp);
-    return { root, lid: lp, lidMesh: l, tray: t, meshes: [t, s, l] };
+    return { root, lid: lp, lidMesh: l, meshes: [t, s, l] };
   }
 
   /** A case for `key`: one put away with this very print, or the longest unused one whose

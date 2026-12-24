@@ -8,9 +8,7 @@
   --ink: #e8eaf0;
   --ink-muted: #b9bdc8;
   --focus: #f5f7ff;
-  /* Ink and shade over anything (overlays, separators, hover) */
-  --veil: rgb(0 0 0 / 0.55);
-  --veil-strong: rgb(0 0 0 / 0.8);
+  /* Ink over anything (separators, hover) */
   --line: rgb(255 255 255 / 0.12);
   --line-strong: rgb(255 255 255 / 0.2);
 
@@ -29,7 +27,6 @@
   /* Shape */
   --radius-s: 0.6vh;
   --radius-m: 1vh;
-  --radius-l: 2vh;
 }
 
 /* --- Menus (Settings, Case editor, ...): one look for every full-screen menu. ---------

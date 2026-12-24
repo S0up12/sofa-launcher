@@ -523,7 +523,7 @@ export function onPad(handler: (style: PadStyle, vigemMissing: boolean, connecte
 }
 
 const mockSettingsListeners = new Set<(settings: Settings) => void>();
-const mockSettings: Settings = { ...structuredClone(DEFAULT_SETTINGS), tv: null };
+const mockSettings: Settings = structuredClone(DEFAULT_SETTINGS);
 
 /** Subscribe to the agent's settings (sent again after every change). */
 export function onSettings(handler: (settings: Settings) => void): () => void {
@@ -962,7 +962,7 @@ function mockFindArt(gameId: string, kind: ArtKind, search?: string): void {
     mockChanged();
   }
   // A search finds a game unless it has "zz" in it; its art starts further round the hues.
-  const game = search ? (search.includes("zz") ? undefined : search) : mockGames.find((g) => g.id === gameId)?.title;
+  const game = search ? (search.includes("zz") ? undefined : search) : tile?.title;
   const from = search ? 3 : 0;
   const choices = game ? Array.from({ length: 7 }, (_, i) => ({ id: from + i + 1, thumb: mockThumb(kind, from + i) })) : [];
   setTimeout(() => {
