@@ -21,7 +21,8 @@ pub mod window;
 use std::time::Duration;
 
 use anyhow::{Result, bail};
-use sofa_core::settings::PadStyle;
+use sofa_core::i18n;
+use sofa_core::settings::{Language, PadStyle};
 
 use crate::logln;
 use crate::win::{is_local_system, now_ms};
@@ -122,6 +123,9 @@ pub fn run(preview: bool) -> Result<()> {
         Box::new(Injector::new())
     };
 
+    // The user's settings are out of reach before sign-in: Windows' own language, as the
+    // lock screen around the pad.
+    i18n::set_dutch(Language::Auto.is_dutch());
     let window = PadWindow::create()?;
     let pads = Pads::new()?;
     let mut ui = Ui {

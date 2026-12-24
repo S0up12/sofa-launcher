@@ -136,8 +136,9 @@ impl Settings {
     pub fn with_display_and_controller_defaults(&self) -> Self {
         let defaults = serde_json::to_value(Self::default()).unwrap_or_default();
         let mut s = self.clone();
-        // Developer mode sits on the System page, keys on their own page: they stay.
+        // Language and developer mode sit on the System page, keys on their own page: they stay.
         s.ui = UiSettings {
+            language: self.ui.language,
             developer_mode: self.ui.developer_mode,
             showcase_mode: self.ui.showcase_mode,
             keys: self.ui.keys.clone(),
@@ -158,13 +159,16 @@ impl Settings {
         s
     }
 
-    /// What the launcher gets to see: everything but the TV pairing token.
+    /// What the launcher gets to see: everything but the TV pairing token, and whether the
+    /// language comes down to Dutch (`dutch`), so it shows the same one as the agent.
     pub fn for_shell(&self) -> serde_json::Value {
         let mut s = self.clone();
         if let Some(tv) = s.tv.as_mut() {
             tv.token = None;
         }
-        serde_json::to_value(s).unwrap_or_default()
+        let mut json = serde_json::to_value(s).unwrap_or_default();
+        json["dutch"] = self.ui.language.is_dutch().into();
+        json
     }
 }
 
@@ -206,6 +210,17 @@ pub enum HintBar {
     #[default]
     Bottom,
     Hidden,
+}
+
+/// The language of everything sofa shows (logs stay English).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Language {
+    /// Windows' display language: Dutch if that is Dutch, else English.
+    #[default]
+    Auto,
+    En,
+    Nl,
 }
 
 /// How large the launcher's text is (the case art keeps its own).
@@ -303,6 +318,7 @@ pub struct UiSettings {
     pub hidden_layouts: Vec<CaseLayout>,
     /// Where the button hints sit.
     pub hints: HintBar,
+    pub language: Language,
     pub text_size: TextSize,
     /// Full-bright text, firmer lines and a thicker focus frame (Windows' "more contrast"
     /// turns it on as well).
@@ -412,6 +428,7 @@ impl Default for UiSettings {
             default_layout: CaseLayout::Coverflow,
             hidden_layouts: Vec::new(),
             hints: HintBar::Bottom,
+            language: Language::Auto,
             text_size: TextSize::Normal,
             contrast: false,
             clock: Clock::H24,
@@ -952,6 +969,7 @@ mod tests {
         s.ui.showcase_mode = true;
         s.ui.keys.south = "Enter".into();
         s.ui.setup_done = true;
+        s.ui.language = Language::Nl;
         s.ui.art_source = ArtSource::SteamStore;
         s.input.deadzone = 0.5;
         s.startup.run_at_logon = !s.startup.run_at_logon;
@@ -967,6 +985,7 @@ mod tests {
         assert_eq!(
             r.ui,
             UiSettings {
+                language: Language::Nl,
                 developer_mode: true,
                 showcase_mode: true,
                 keys: s.ui.keys.clone(),
@@ -995,6 +1014,15 @@ mod tests {
             ..Default::default()
         };
         assert!(!s.for_shell().to_string().contains("secret"));
+    }
+
+    #[test]
+    fn for_shell_tells_the_language() {
+        let mut s = Settings::default();
+        s.ui.language = Language::Nl;
+        assert_eq!(s.for_shell()["dutch"], true);
+        s.ui.language = Language::En;
+        assert_eq!(s.for_shell()["dutch"], false);
     }
 
     #[test]

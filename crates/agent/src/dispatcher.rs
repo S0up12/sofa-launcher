@@ -10,6 +10,7 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use sofa_core::i18n::{self, tr};
 pub use sofa_core::ipc::PowerAction;
 use sofa_core::ipc::{
     ArtChoice, ArtKind, Launcher, Nav, PowerMode, SHOWCASE_PREFIX, ToAgent, ToShell,
@@ -1369,7 +1370,7 @@ impl Dispatcher {
             }
             Err(e) => {
                 tracing::warn!("update setup did not start: {e:#}");
-                self.update_failed("The setup did not start");
+                self.update_failed(tr("The setup did not start"));
             }
         }
     }
@@ -1388,7 +1389,7 @@ impl Dispatcher {
             if !matches!(child.try_wait(), Ok(None)) {
                 tracing::warn!("update setup ended before its window showed");
                 self.update_leaving = None;
-                self.update_failed("The setup closed early, see the log");
+                self.update_failed(tr("The setup closed early, see the log"));
                 return ControlFlow::Continue(());
             }
             // The installer stops every sofa-agent with its process tree: be gone before
@@ -1435,6 +1436,7 @@ impl Dispatcher {
     /// Console selector and TV switches are read live, so they need nothing here.
     fn apply_settings(&mut self, new: Settings) {
         let old = std::mem::replace(&mut self.settings, new);
+        i18n::set_dutch(self.settings.ui.language.is_dutch());
         if old.input != self.settings.input
             && let Some(input) = &self.engines.input
         {
@@ -2141,6 +2143,7 @@ impl Dispatcher {
                 Some(osk) => {
                     osk.set_pointer(self.settings.input.osk_pointer);
                     osk.set_pad(self.settings.ui.glyphs.unwrap_or(self.pad_style));
+                    osk.set_dutch(i18n::dutch());
                     osk.toggle();
                 }
                 None => tracing::warn!("on-screen keyboard is not available"),
@@ -2155,6 +2158,7 @@ impl Dispatcher {
                 if let Some(osk) = &self.engines.osk {
                     osk.set_pointer(self.settings.input.osk_pointer);
                     osk.set_pad(self.settings.ui.glyphs.unwrap_or(self.pad_style));
+                    osk.set_dutch(i18n::dutch());
                     osk.show_clear_of(top, bottom);
                 }
             }

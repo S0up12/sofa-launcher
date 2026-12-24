@@ -1,5 +1,6 @@
 //! Notification-area icon and its context menu.
 
+use sofa_core::i18n::tr;
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::UI::Shell::{
     NIF_ICON, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_SETVERSION,
@@ -47,18 +48,23 @@ impl MenuState {
 }
 
 /// Menu layout: `None` is a separator.
-const MENU: &[Option<(TrayCommand, &str)>] = &[
-    Some((TrayCommand::OpenShell, "Open sofa")),
-    None,
-    Some((TrayCommand::ToggleStripped, "Stripped mode (no launcher)")),
-    Some((TrayCommand::ToggleRunAtLogon, "Run at logon")),
-    None,
-    Some((TrayCommand::Sleep, "Sleep")),
-    Some((TrayCommand::Restart, "Restart")),
-    Some((TrayCommand::ShutDown, "Shut down")),
-    None,
-    Some((TrayCommand::Quit, "Quit sofa")),
-];
+fn items() -> [Option<(TrayCommand, &'static str)>; 10] {
+    [
+        Some((TrayCommand::OpenShell, tr("Open sofa"))),
+        None,
+        Some((
+            TrayCommand::ToggleStripped,
+            tr("Stripped mode (no launcher)"),
+        )),
+        Some((TrayCommand::ToggleRunAtLogon, tr("Run at logon"))),
+        None,
+        Some((TrayCommand::Sleep, tr("Sleep"))),
+        Some((TrayCommand::Restart, tr("Restart"))),
+        Some((TrayCommand::ShutDown, tr("Shut down"))),
+        None,
+        Some((TrayCommand::Quit, tr("Quit sofa"))),
+    ]
+}
 
 /// Menu item id for `cmd` (never 0, which `TrackPopupMenu` uses for "nothing chosen").
 pub fn id_for(cmd: TrayCommand) -> u32 {
@@ -75,9 +81,10 @@ pub fn id_for(cmd: TrayCommand) -> u32 {
 
 /// Inverse of [`id_for`].
 pub fn command_for_id(id: u32) -> Option<TrayCommand> {
-    MENU.iter()
+    items()
+        .into_iter()
         .flatten()
-        .map(|&(cmd, _)| cmd)
+        .map(|(cmd, _)| cmd)
         .find(|&cmd| id_for(cmd) == id)
 }
 
@@ -157,7 +164,7 @@ pub fn show_menu(hwnd: HWND, state: MenuState) -> Option<TrayCommand> {
 unsafe fn fill_and_track(hwnd: HWND, menu: HMENU, state: MenuState) -> Option<TrayCommand> {
     // SAFETY: per function contract.
     unsafe {
-        for item in MENU {
+        for item in items() {
             let result = match item {
                 None => AppendMenuW(menu, MF_SEPARATOR, 0, None),
                 Some((cmd, text)) => {
@@ -172,7 +179,7 @@ unsafe fn fill_and_track(hwnd: HWND, menu: HMENU, state: MenuState) -> Option<Tr
                         } else {
                             MENU_ITEM_FLAGS(0)
                         };
-                    AppendMenuW(menu, flags, id_for(*cmd) as usize, &HSTRING::from(*text))
+                    AppendMenuW(menu, flags, id_for(cmd) as usize, &HSTRING::from(text))
                 }
             };
             if let Err(e) = result {
@@ -205,7 +212,7 @@ mod tests {
 
     #[test]
     fn ids_round_trip_and_are_unique() {
-        let cmds: Vec<_> = MENU.iter().flatten().map(|&(c, _)| c).collect();
+        let cmds: Vec<_> = items().into_iter().flatten().map(|(c, _)| c).collect();
         assert_eq!(cmds.len(), 7);
         for cmd in &cmds {
             assert_ne!(id_for(*cmd), 0);

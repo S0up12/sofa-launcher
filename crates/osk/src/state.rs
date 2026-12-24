@@ -1,5 +1,6 @@
 //! Pure keyboard state: current page, focused key, shift/caps, and what each input types.
 
+use sofa_core::i18n::tr;
 use sofa_draw::icons::{self, Icon};
 
 use crate::OskInput;
@@ -171,7 +172,7 @@ impl OskState {
                 PageKind::Letters => "&123",
                 PageKind::Symbols => "ABC",
             }),
-            KeyAction::Space => Label::text("Space"),
+            KeyAction::Space => Label::text(tr("Space")),
             KeyAction::Backspace => Label::Icon(icons::DELETE),
             KeyAction::Enter => Label::Icon(icons::ENTER),
             KeyAction::Left => Label::Icon(icons::LEFT),

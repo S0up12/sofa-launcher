@@ -107,6 +107,8 @@ impl Window {
                     self.post(msg::WM_OSK_PAD, i);
                 }
             }
+            // Read when the keyboard is drawn, so before it shows is soon enough.
+            Command::Dutch(dutch) => sofa_core::i18n::set_dutch(dutch),
         }
     }
 }
@@ -197,6 +199,11 @@ impl OskHandle {
     /// The controller whose buttons are drawn on the keys that have one.
     pub fn set_pad(&self, style: PadStyle) {
         self.send(Command::Pad(style));
+    }
+
+    /// The language of the text on the keys, also in the helper process.
+    pub fn set_dutch(&self, dutch: bool) {
+        self.send(Command::Dutch(dutch));
     }
 
     /// Feeds a gamepad command. Ignored while the keyboard is hidden.

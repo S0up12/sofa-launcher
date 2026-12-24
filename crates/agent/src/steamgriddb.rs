@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
+use sofa_core::i18n::tr;
 use sofa_core::ipc::ArtKind;
 use sofa_core::secret;
 use sofa_core::settings::ArtSource;
@@ -143,13 +144,17 @@ pub fn find(
                     .flatten()
             });
             let found = match key(&data_dir) {
-                None => (vec![], None, Some("No SteamGridDB key set".to_owned())),
+                None => (vec![], None, Some(tr("No SteamGridDB key set").to_owned())),
                 Some(key) => {
                     match choices(&data_dir, &key, lookup, &title, kind, search.as_deref()) {
                         Ok((choices, game)) => (choices, game, None),
                         Err(e) => {
                             tracing::warn!(game_id, "SteamGridDB choices: {e:#}");
-                            (vec![], None, Some("SteamGridDB not reachable".to_owned()))
+                            (
+                                vec![],
+                                None,
+                                Some(tr("SteamGridDB not reachable").to_owned()),
+                            )
                         }
                     }
                 }
