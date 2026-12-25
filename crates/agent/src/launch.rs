@@ -27,7 +27,13 @@ use crate::foreground;
 
 /// URI schemes the store scanners produce. Anything else in `library.json` is refused, so
 /// an edited file cannot make the agent open arbitrary `file:`/`http:` targets.
-const ALLOWED_SCHEMES: &[&str] = &["steam", "com.epicgames.launcher", "goggalaxy"];
+const ALLOWED_SCHEMES: &[&str] = &[
+    "steam",
+    "com.epicgames.launcher",
+    "goggalaxy",
+    "origin2",
+    "uplay",
+];
 
 /// A second Launch of the same game within this long is a duplicate (key repeat,
 /// double click, a shell that sent twice) and is ignored.
@@ -354,6 +360,23 @@ mod tests {
         assert!(!is_allowed_uri(r"shell:AppsFolder\NoAppId"));
         assert!(!is_allowed_uri(r"shell:AppsFolder\..\System32!x"));
         assert!(!is_allowed_uri("shell:Startup"));
+    }
+
+    /// Asks the scanners themselves, so their links and the list above cannot drift apart.
+    #[test]
+    fn ea_and_ubisoft_games_can_be_opened() {
+        use sofa_core::library::{ea, ubisoft};
+        let dir = PathBuf::from(r"D:\Games\x");
+        let games = [
+            ea::game(&["1026023".into(), "1035052".into()], None, dir.clone()).unwrap(),
+            ubisoft::game("635", None, dir),
+        ];
+        for game in games {
+            let Launch::Uri { uri } = &game.launch else {
+                panic!("{} does not start with a link", game.id);
+            };
+            assert!(is_allowed_uri(uri), "{uri}");
+        }
     }
 
     #[test]
