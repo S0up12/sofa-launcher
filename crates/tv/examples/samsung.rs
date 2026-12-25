@@ -8,7 +8,7 @@
 //! * `state` – print On / Standby / Unreachable.
 //! * `pair`  – connect so the TV shows the Allow prompt (30 s to accept);
 //!   prints the token if the TV issued one.
-//! * `on`    – Wake-on-LAN (to the /24 broadcast of `<ip>`) or KEY_POWER from standby.
+//! * `on`    – Wake-on-LAN (to the broadcast of `<ip>`'s subnet) or KEY_POWER from standby.
 //! * `off`   – KEY_POWER, only if the TV is On.
 //!
 //! A token issued during any command is printed so it can be passed next time.

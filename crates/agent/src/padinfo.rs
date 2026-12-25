@@ -75,7 +75,7 @@ pub(crate) fn words(s: &str) -> Vec<String> {
     w
 }
 
-/// Percent-encode a query value.
+/// Percent-encode a query value or path segment.
 pub(crate) fn encode(s: &str) -> String {
     s.bytes()
         .map(|b| match b {

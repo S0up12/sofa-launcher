@@ -45,7 +45,6 @@ pub enum Nav {
     Accept,
     Back,
     Menu,
-    Guide,
     /// View / Back / Select button (launcher: hide or un-hide the focused game).
     View,
     /// Right shoulder button (launcher: show or leave the hidden games).
@@ -80,7 +79,6 @@ pub enum ArtKind {
     Disc,
 }
 
-/// One image the art picker offers: SteamGridDB's id and a local thumbnail.
 /// A secret inside a message (the SteamGridDB key typed in setup): its `Debug` shows
 /// nothing, so a logged message cannot leak it.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -124,6 +122,7 @@ pub enum WindowsPage {
     SignIn,
 }
 
+/// One image the art picker offers: SteamGridDB's id and a local thumbnail.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ArtChoice {
     pub id: u64,

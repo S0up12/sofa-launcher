@@ -64,12 +64,6 @@ impl ComGuard {
     }
 }
 
-impl Default for ComGuard {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl Drop for ComGuard {
     fn drop(&mut self) {
         if self.initialised {
@@ -88,13 +82,5 @@ mod tests {
         assert_eq!(volume_key(VolumeOp::Up), 0xAF);
         assert_eq!(volume_key(VolumeOp::Down), 0xAE);
         assert_eq!(volume_key(VolumeOp::ToggleMute), 0xAD);
-    }
-
-    #[test]
-    fn media_key_tap_is_down_then_up() {
-        let inputs = build_inputs(&Output::KeyChord {
-            vks: vec![volume_key(VolumeOp::Up)],
-        });
-        assert_eq!(inputs.len(), 2);
     }
 }

@@ -360,7 +360,6 @@
     >
       <div
         class="stage {layout}"
-        class:playing={!!playing}
         class:still
         style:width="{size.w}px"
         style:height="{size.h}px"

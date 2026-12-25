@@ -515,11 +515,11 @@ impl LibraryStore {
         }
     }
 
-    /// How to start `id`, if it is a known game.
     pub fn game(&self, id: &str) -> Option<&Game> {
         self.library.get(id)
     }
 
+    /// How to start `id`, if it is a known game.
     pub fn launch_of(&self, id: &str) -> Option<Launch> {
         self.library.get(id).map(|g| g.launch.clone())
     }

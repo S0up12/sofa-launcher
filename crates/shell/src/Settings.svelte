@@ -62,7 +62,7 @@
   $effect(() => onUpdate((u) => (update = u)));
   const updateRow = $derived<Row>({
     label: tr("Updates"),
-    // A dot (here, on its tab and on Settings'' icon) until the new version is installed.
+    // A dot (here, on its tab and on Settings' icon) until the new version is installed.
     notice: !!update?.available,
     action: !update
       ? "…"
@@ -756,7 +756,7 @@
           if (i === sel) el.scrollIntoView({ block: "nearest" });
         }}
       >
-        <span class="label">{r.label}{#if r.notice}<span class="notice-dot"></span>{/if}</span>
+        <span>{r.label}{#if r.notice}<span class="notice-dot"></span>{/if}</span>
         {#if "run" in r}
           {@render shown(r.action, !!r.move)}
         {:else if "choices" in r && r.choices === ON_OFF}

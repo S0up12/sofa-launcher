@@ -3,7 +3,8 @@
 //! Hidden: only Guide, Back or Start do anything (they show the pad); everything else is
 //! ignored so an invisible pad never types. Visible:
 //! - D-pad / left stick: move focus ([`Input::Nav`]).
-//! - South (A): press the focused key. East (B): backspace. Start: submit.
+//! - South (A): press the focused key. East (B): backspace, or hide when no
+//!   digit is left. Start: submit.
 //! - Back or Guide: hide.
 //! - LB/RB/LT/RT + face button: direct digit (see [`super::shortcuts`]).
 //!

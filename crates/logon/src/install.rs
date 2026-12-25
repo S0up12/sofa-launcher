@@ -72,7 +72,8 @@ fn set_required_privileges(service: &windows_service::service::Service) -> Resul
     .context("ChangeServiceConfig2W(REQUIRED_PRIVILEGES_INFO)")
 }
 
-/// Directories considered admin-only: `%ProgramFiles%` and `%ProgramW6432%`.
+/// Directories considered admin-only: `%ProgramFiles%`, `%ProgramW6432%` and
+/// `%ProgramFiles(x86)%`.
 fn protected_roots() -> Vec<PathBuf> {
     ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"]
         .iter()

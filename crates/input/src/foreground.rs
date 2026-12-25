@@ -79,7 +79,7 @@ pub fn foreground_is_fullscreen() -> bool {
         }
         let mut pid = 0u32;
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
-        if process_exe_name(pid).is_some_and(|exe| is_non_game_exe(&exe)) {
+        if process_exe_path(pid).is_some_and(|exe| is_non_game_exe(&exe)) {
             return false;
         }
         let mut window = RECT::default();
@@ -302,14 +302,8 @@ fn big_enough(r: &RECT) -> bool {
     r.right - r.left >= MIN_GAME_SIZE.0 && r.bottom - r.top >= MIN_GAME_SIZE.1
 }
 
-/// File name of process `pid`'s executable, if it can be queried.
-fn process_exe_name(pid: u32) -> Option<String> {
-    let path = process_exe_path(pid)?;
-    path.rsplit('\\').next().map(str::to_owned)
-}
-
 /// Full Win32 path of process `pid`'s executable, if it can be queried.
-fn process_exe_path(pid: u32) -> Option<String> {
+pub fn process_exe_path(pid: u32) -> Option<String> {
     if pid == 0 {
         return None;
     }
@@ -430,13 +424,6 @@ mod tests {
             !is_app_window(WS_CAPTION.0 | WS_THICKFRAME.0, false),
             "not maximised"
         );
-    }
-
-    #[test]
-    fn own_process_name_is_queryable() {
-        let name = process_exe_name(std::process::id()).unwrap();
-        assert!(name.to_ascii_lowercase().ends_with(".exe"), "{name}");
-        assert_eq!(process_exe_name(0), None);
     }
 
     #[test]

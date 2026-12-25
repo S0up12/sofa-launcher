@@ -1,12 +1,10 @@
 //! Steam: installed games from `libraryfolders.vdf` + `appmanifest_*.acf` (play stats from
-//! `userdata\*\config\localconfig.vdf`), and owned games
-//! from a Steam Web API `IPlayerService/GetOwnedGames` response.
+//! `userdata\*\config\localconfig.vdf`).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use keyvalues_parser::{Obj, Value};
-use serde::Deserialize;
 
 use super::model::{Game, Launch, Source, steam_id};
 use super::registry::{self, Hive};
@@ -289,57 +287,6 @@ pub fn parse_app_manifest(text: &str) -> Result<AppManifest, ScanError> {
         installdir: get_str(obj, "installdir").unwrap_or_default().to_owned(),
         state_flags,
     })
-}
-
-#[derive(Deserialize)]
-struct OwnedGamesResponse {
-    #[serde(default)]
-    response: OwnedGames,
-}
-
-#[derive(Deserialize, Default)]
-struct OwnedGames {
-    #[serde(default)]
-    games: Vec<OwnedGame>,
-}
-
-#[derive(Deserialize)]
-struct OwnedGame {
-    appid: u32,
-    /// Only present with `include_appinfo=1`.
-    name: Option<String>,
-    /// Minutes.
-    #[serde(default)]
-    playtime_forever: u64,
-    /// Unix seconds, 0 = never.
-    #[serde(default)]
-    rtime_last_played: u64,
-}
-
-/// Games from a `GetOwnedGames` JSON response (request it with `include_appinfo=1` for
-/// titles). All are `installed = false` with launch `steam://install/<appid>`; Steam's
-/// playtime/last-played seed the user fields of new entries. No networking here.
-pub fn parse_owned_games_json(json: &str) -> Result<Vec<Game>, ScanError> {
-    let parsed: OwnedGamesResponse = serde_json::from_str(json)?;
-    Ok(parsed
-        .response
-        .games
-        .into_iter()
-        .filter(|g| !is_not_game(g.appid))
-        .map(|g| {
-            let mut game = Game::new(
-                steam_id(g.appid),
-                g.name.unwrap_or_else(|| format!("Steam app {}", g.appid)),
-                Source::Steam,
-                Launch::Uri {
-                    uri: format!("steam://install/{}", g.appid),
-                },
-            );
-            game.playtime_secs = g.playtime_forever.saturating_mul(60);
-            game.last_played = (g.rtime_last_played > 0).then_some(g.rtime_last_played);
-            game
-        })
-        .collect())
 }
 
 /// First string value under `key` (ASCII case-insensitive).

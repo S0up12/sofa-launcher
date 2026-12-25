@@ -172,7 +172,7 @@ impl Page {
         None
     }
 
-    /// Clamps a focus onto this page (nearest valid row, then nearest column by centre).
+    /// Clamps a focus onto this page (last valid row, then last valid column).
     pub fn clamp(&self, focus: Focus) -> Focus {
         if self.key(focus).is_some() {
             return focus;
@@ -249,14 +249,6 @@ pub fn symbols_page() -> Page {
         chars(",./?!~`<>\\"),
         bottom_row(),
     ])
-}
-
-/// The page for `kind`.
-pub fn page(kind: PageKind) -> Page {
-    match kind {
-        PageKind::Letters => letters_page(),
-        PageKind::Symbols => symbols_page(),
-    }
 }
 
 #[cfg(test)]

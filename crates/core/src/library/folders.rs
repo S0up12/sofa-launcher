@@ -192,7 +192,6 @@ fn skip_exe(stem: &str) -> bool {
         "prereq",
         "easyanticheat",
         "battleye",
-        "uninst",
     ];
     PARTS.iter().any(|p| stem.contains(p))
 }

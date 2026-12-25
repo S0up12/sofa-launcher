@@ -132,7 +132,7 @@ fn drop_store_overlaps(folder_games: &mut Vec<Game>, store_games: &[Game]) {
     });
 }
 
-/// Append owned-but-not-installed games (e.g. from [`steam::parse_owned_games_json`])
+/// Append owned-but-not-installed games (from [`steam_cache::owned_games`])
 /// whose id is not already in `games`.
 pub fn add_owned(games: &mut Vec<Game>, owned: Vec<Game>) {
     for game in owned {

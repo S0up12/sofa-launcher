@@ -270,7 +270,7 @@ fn report(what: &str, result: sofa_tv::Result<bool>) {
 /// Hand a (possibly new) pairing token to the dispatcher, which persists it if it changed.
 fn send_token(events: &EventSender, token: Option<String>) {
     if let Some(token) = token {
-        let _ = events.send(AgentEvent::TvToken(crate::events::Secret(token)));
+        let _ = events.send(AgentEvent::TvToken(sofa_core::ipc::Secret(token)));
     }
 }
 

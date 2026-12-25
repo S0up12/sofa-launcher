@@ -92,7 +92,7 @@ fn unhide_game(game_id: String, link: tauri::State<'_, AgentLink>) {
     link.send(ToAgent::Unhide { game_id });
 }
 
-/// Overlay and art-picker commands, passed on as they are.
+/// The front-end's other messages to the agent, passed on as they are.
 #[tauri::command]
 fn to_agent(msg: ToAgent, link: tauri::State<'_, AgentLink>) {
     link.send(msg);

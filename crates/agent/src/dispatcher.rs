@@ -11,9 +11,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use sofa_core::i18n::{self, tr};
-pub use sofa_core::ipc::PowerAction;
 use sofa_core::ipc::{
-    ArtChoice, ArtKind, Launcher, Nav, PowerMode, SHOWCASE_PREFIX, ToAgent, ToShell,
+    ArtChoice, ArtKind, Launcher, Nav, PowerAction, PowerMode, SHOWCASE_PREFIX, ToAgent, ToShell,
 };
 use sofa_core::library::{ArtFit, Launch, Source};
 use sofa_core::settings::{CaseColor, PadStyle, Settings, ShellMode};
@@ -121,8 +120,8 @@ pub enum Action {
     SetAbout(Vec<(String, sofa_core::library::About)>),
     /// Store fetched list icons (from [`crate::icons`]).
     SetIcons(Vec<(String, Option<std::path::PathBuf>)>),
-    /// Start a game, record it as played and hide the shell; a game not installed goes
-    /// to its store's install dialog instead.
+    /// Start a game and record it as played; a game not installed goes to its store's
+    /// install dialog instead.
     Launch {
         game_id: String,
     },
@@ -207,9 +206,9 @@ pub enum Action {
     },
     /// Bring up the launcher with the Guide overlay over the running game.
     ShowOverlay,
-    /// Ask the running game to close.
     /// Back to the running game.
     Resume,
+    /// Ask the running game to close.
     CloseGame,
     /// Tell the shell the update state.
     SendUpdate,
@@ -755,7 +754,6 @@ pub struct Dispatcher {
     session: Option<GameSession>,
     /// The store client the user was sent to from the launcher, until they are done there.
     client: Option<client::ClientSession>,
-    /// Title of the game `session` follows (shown in the overlay).
     /// The library id of the game the current session launched.
     session_game: Option<String>,
     /// Store clients that were not running before the launch: if they run after the game,
@@ -2475,11 +2473,7 @@ impl Dispatcher {
                     self.start_update_setup(&ready);
                 }
             }
-            Action::UpdateReady(Err(e)) => {
-                self.update_busy = false;
-                self.update_problem = Some(e);
-                self.send_update();
-            }
+            Action::UpdateReady(Err(e)) => self.update_failed(&e),
             Action::Quit => {
                 tracing::info!("quit requested");
                 return ControlFlow::Break(());

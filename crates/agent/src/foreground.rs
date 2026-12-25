@@ -176,9 +176,9 @@ pub fn app_windows(matches: impl Fn(&str) -> bool) -> Vec<isize> {
             shown
                 && rect.right - rect.left >= MIN_APP_SIZE.0
                 && rect.bottom - rect.top >= MIN_APP_SIZE.1
-                && *checked
-                    .entry(pid)
-                    .or_insert_with(|| crate::cleanup::exe_path(pid).is_some_and(|e| matches(&e)))
+                && *checked.entry(pid).or_insert_with(|| {
+                    sofa_input::process_exe_path(pid).is_some_and(|e| matches(&e))
+                })
         })
         .map(|hwnd| hwnd.0 as isize)
         .collect()

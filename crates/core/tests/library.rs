@@ -66,12 +66,7 @@ fn save_load_round_trip() {
 
     let ignored_path = dir.path().join(IGNORED_FILE);
     let ignored = Ignored(HashSet::from(["steam:2".to_owned(), "steam:1".to_owned()]));
-    ignored.save(&ignored_path).unwrap();
-    let text = std::fs::read_to_string(&ignored_path).unwrap();
-    assert_eq!(
-        text.split_whitespace().collect::<String>(),
-        r#"["steam:1","steam:2"]"#
-    );
+    std::fs::write(&ignored_path, r#"["steam:1","steam:2"]"#).unwrap();
     assert_eq!(Ignored::load(&ignored_path).unwrap(), ignored);
 }
 

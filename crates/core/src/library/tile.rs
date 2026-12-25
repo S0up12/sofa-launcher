@@ -115,11 +115,6 @@ impl GameTile {
         games.iter().map(Self::from).collect()
     }
 
-    /// Tiles for every game the user has not hidden, in library order.
-    pub fn visible(games: &[Game]) -> Vec<GameTile> {
-        games.iter().filter(|g| !g.hidden).map(Self::from).collect()
-    }
-
     /// The same tile without art paths (the long fields), for an oversized library.
     pub fn without_art(mut self) -> Self {
         self.grid = None;
@@ -170,12 +165,9 @@ mod tests {
     }
 
     #[test]
-    fn hidden_games_are_skipped() {
+    fn hidden_games_are_flagged() {
         let mut hidden = game(2);
         hidden.hidden = true;
-        let tiles = GameTile::visible(&[game(1), hidden.clone(), game(3)]);
-        let ids: Vec<&str> = tiles.iter().map(|t| t.id.as_str()).collect();
-        assert_eq!(ids, ["steam:1", "steam:3"]);
         let all = GameTile::all(&[game(1), hidden]);
         assert_eq!(all.len(), 2);
         assert!(!all[0].hidden && all[1].hidden);

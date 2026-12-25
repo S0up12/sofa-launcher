@@ -1,4 +1,4 @@
-//! Pure decision logic: should a pinpad helper run, and in which session?
+//! Pure decision logic: should the pinpad or keyboard helper run, and in which session?
 //!
 //! Inputs are session events (fast, preferred for lock/unlock while WTS lags) and a periodic
 //! query of the console session (catches what events miss: service start, logoff creating a

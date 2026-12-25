@@ -87,9 +87,9 @@ impl Default for SamsungTimeouts {
     }
 }
 
-/// How long an open session may take to answer a ping.
 /// How long `power_off` waits for the state when it already has a session open.
 const WARM_STATE_LIMIT: Duration = Duration::from_millis(70);
+/// How long an open session may take to answer a ping.
 const PING_LIMIT: Duration = Duration::from_secs(1);
 
 /// Resend Wake-on-LAN this often while waiting (NICs can miss the first burst).

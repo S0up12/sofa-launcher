@@ -5,7 +5,8 @@
 //! - `install [--allow-unsafe-path]` / `uninstall`: register / remove the `sofa-logon`
 //!   service (auto start, LocalSystem). Needs an elevated terminal.
 //! - `service`: SCM entry point. Watches session changes and keeps exactly one pinpad helper
-//!   on `winsta0\winlogon` of the console session while it shows the lock or logon screen.
+//!   on `winsta0\winlogon` of the console session while it shows the lock or logon screen,
+//!   and one keyboard helper on the desktop of a signed-in, unlocked user.
 //!   Optionally switches the TV on at the logon screen (service start, user-present resume)
 //!   from `%ProgramFiles%\sofa\tv.json`; never switches it off. The network part runs in the
 //!   `tv-on` child, never in the service process.
@@ -118,8 +119,8 @@ usage: sofa-logon <command>
   tv-config import               copy the TV from this user's %APPDATA%\\sofa\\settings.json
   tv-config show | clear         show (token hidden) / remove that file (elevated)
 
-PIN pad: Guide/Back/Start show it. D-pad/left stick move, A = press key, B = backspace,
-Start = submit, Back/Guide = hide. Shortcuts: hold LB + A/B/X/Y = 1/2/3/4,
+PIN pad: Guide/Back/Start show it. D-pad/left stick move, A = press key,
+B = backspace (hides the pad when it is empty), Start = submit, Back/Guide = hide. Shortcuts: hold LB + A/B/X/Y = 1/2/3/4,
 RB + A/B/X/Y = 5/6/7/8, LT + A = 9, RT + A = 0.";
 
 /// Restrict runtime `LoadLibrary` searches to System32 (SDL loads `hid.dll`, `xinput1_4.dll`,

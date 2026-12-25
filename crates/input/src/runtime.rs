@@ -336,7 +336,7 @@ impl VirtualPadSlot {
                 Err(e) => {
                     pads.set_virtual_active(false);
                     tracing::warn!(
-                        "could not plug in a virtual Xbox pad ({e}); games that only read                          Xbox pads will not see the controller. Is ViGEmBus installed?"
+                        "could not plug in a virtual Xbox pad ({e}); games that only read Xbox pads will not see the controller. Is ViGEmBus installed?"
                     );
                 }
             }

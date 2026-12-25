@@ -12,7 +12,7 @@
 //!
 //! Layout: pure logic ([`buttons`], [`keys`], `stick`, `combos`, `navrepeat`, `engine`) is
 //! unit-tested without touching the system; side effects live in `inject` (SendInput),
-//! `audio` (Core Audio volume), [`pads`] (SDL3) and `foreground` (window queries).
+//! `audio` (volume keys), [`pads`] (SDL3) and `foreground` (window queries).
 //!
 //! Combo rule worth knowing: a button used as a combo `hold` loses its normal press; its own
 //! binding fires as a tap on release, and only if no combo fired while it was held.
@@ -42,9 +42,10 @@ mod virtual_pad;
 
 pub use error::InputError;
 pub use foreground::{
-    foreground_exe_path, foreground_is_fullscreen, top_window_where, visible_window_exe_paths,
+    foreground_exe_path, foreground_is_fullscreen, process_exe_path, top_window_where,
+    visible_window_exe_paths,
 };
-pub use inject::{INJECTED_SIGNATURE, hold_keys};
+pub use inject::hold_keys;
 pub use runtime::{InputHandle, spawn};
 pub use virtual_pad::driver_installed;
 

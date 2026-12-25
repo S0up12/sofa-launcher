@@ -1,6 +1,6 @@
 //! Game library: the `library.json` model, the ignore list, and store scanners
 //! (Steam, Epic, GOG, Rockstar, EA, Ubisoft, Battle.net, Xbox, game folders). Parsing is pure and unit-tested; file and registry access is kept
-//! in each scanner's `scan` function and the private `registry` helper.
+//! in each scanner's `scan` function and the `registry` helper.
 //!
 //! Typical agent flow:
 //! ```no_run

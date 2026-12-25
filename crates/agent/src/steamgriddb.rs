@@ -18,6 +18,7 @@ use sofa_core::settings::ArtSource;
 
 use crate::events::{AgentEvent, EventSender};
 use crate::net;
+use crate::padinfo::{encode, words};
 
 const API_HOST: &str = "www.steamgriddb.com";
 /// The Steam store's image host; its library art sits at a fixed path per app id.
@@ -561,29 +562,6 @@ fn https_get(host: &str, path: &str, key: Option<&str>, max: u64) -> Result<Vec<
         Ok(body) => Ok(body),
         Err(e) => bail!("{host}: {e}"),
     }
-}
-
-/// Lowercase alphanumeric words, sorted.
-fn words(s: &str) -> Vec<String> {
-    let mut w: Vec<String> = s
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty())
-        .map(str::to_lowercase)
-        .collect();
-    w.sort();
-    w
-}
-
-/// Percent-encode a path segment.
-fn encode(s: &str) -> String {
-    s.bytes()
-        .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                (b as char).to_string()
-            }
-            _ => format!("%{b:02X}"),
-        })
-        .collect()
 }
 
 #[cfg(test)]

@@ -13,8 +13,8 @@ export type Source =
   | "folder"
   | "manual";
 
-/** Case plastic: the platform's colour, or one for all. */
-/** A named colour, or any colour from the case editor (`[r, g, b]`). */
+/** Case plastic: the platform's colour, a named one for all, or any colour from the case
+ *  editor (`[r, g, b]`). */
 export type CaseColor = "platform" | "black" | "blue" | "green" | "red" | Rgb;
 export type Rgb = [number, number, number];
 
@@ -146,6 +146,7 @@ export function caseHex(c: Exclude<CaseColor, "platform">): string {
 }
 
 /** The plastic of a game's case: its own colour, else the setting's. */
+// ponytail: only Xbox has a console source; map PlayStation to blue / Nintendo to red with their sources.
 export function shellHex(t: GameTile, setting: CaseColor): string {
   const c = t.case_color ?? setting;
   if (c !== "platform") return caseHex(c);

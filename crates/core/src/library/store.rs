@@ -73,12 +73,6 @@ impl Library {
         self.games.iter_mut().find(|g| g.id == id)
     }
 
-    /// Remove the game `id`; returns it if it was there.
-    pub fn remove(&mut self, id: &str) -> Option<Game> {
-        let index = self.games.iter().position(|g| g.id == id)?;
-        Some(self.games.remove(index))
-    }
-
     /// Merge a full scan of every store source ([`Source::STORES`]).
     ///
     /// Equivalent to [`Library::merge_scan_for`] with all stores; prefer that with
@@ -92,7 +86,8 @@ impl Library {
     /// - ignored ids are never added;
     /// - new games are appended;
     /// - existing games get their store fields refreshed (title, installed, install_dir,
-    ///   launch, update_pending) and keep their user fields;
+    ///   launch, update_pending, uninstall; playtime and last_played only go up) and keep
+    ///   their user fields;
     /// - games from a store in `scanned_sources` that the scan did not report become
     ///   `installed = false` (Manual games are never touched).
     pub fn merge_scan_for(
@@ -160,12 +155,5 @@ impl Ignored {
     /// [`Ignored::load`], also telling where the data came from.
     pub fn load_with_origin(path: &Path) -> Result<(Self, Origin), LibraryError> {
         Ok(fsutil::read_json(path)?)
-    }
-
-    /// Save durably, ids sorted so the file diffs cleanly.
-    pub fn save(&self, path: &Path) -> Result<(), LibraryError> {
-        let mut ids: Vec<&String> = self.0.iter().collect();
-        ids.sort();
-        Ok(fsutil::save_json(path, &ids)?)
     }
 }

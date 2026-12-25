@@ -8,8 +8,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use crate::keys::is_extended;
 use crate::output::{MouseButton, Output};
 
-/// Value placed in `dwExtraInfo` of every event sofa injects, so hooks (e.g. the on-screen
-/// keyboard) can recognise and ignore them.
+/// Value placed in `dwExtraInfo` of every event sofa injects, so another program's hook can
+/// tell them from real input. Nothing in sofa reads it.
 pub const INJECTED_SIGNATURE: usize = 0x50FA_50FA;
 
 /// Injection failed (typically UIPI: the foreground window belongs to an elevated process).
