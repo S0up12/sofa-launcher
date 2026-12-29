@@ -3472,7 +3472,7 @@ dependencies = [
 
 [[package]]
 name = "sofa-agent"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "image",
@@ -3493,7 +3493,7 @@ dependencies = [
 
 [[package]]
 name = "sofa-core"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "base64 0.23.1",
  "keyvalues-parser",
@@ -3506,7 +3506,7 @@ dependencies = [
 
 [[package]]
 name = "sofa-draw"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "sofa-core",
  "windows",
@@ -3515,7 +3515,7 @@ dependencies = [
 
 [[package]]
 name = "sofa-input"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "sdl3",
  "sofa-core",
@@ -3528,7 +3528,7 @@ dependencies = [
 
 [[package]]
 name = "sofa-logon"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "sdl3",
@@ -3544,7 +3544,7 @@ dependencies = [
 
 [[package]]
 name = "sofa-osk"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "serde",
  "sofa-core",
@@ -3557,7 +3557,7 @@ dependencies = [
 
 [[package]]
 name = "sofa-setup"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "serde",
  "tauri",
@@ -3567,7 +3567,7 @@ dependencies = [
 
 [[package]]
 name = "sofa-shell"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "serde",
@@ -3582,7 +3582,7 @@ dependencies = [
 
 [[package]]
 name = "sofa-tv"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "base64 0.23.1",
  "futures-util",

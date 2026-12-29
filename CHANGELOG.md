@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.5.0 - 2026-12-29
+
+### Features
+- **shell:** Add a Spotlight layout
+- **shell:** Fade Spotlight's strip out at the screen edges
+- **shell:** Let Spotlight's strip go round
+- **site:** Name Netlify in the footer instead of its floating badge
+- **agent:** Add a sleep timer to the Guide menu
+- **osk:** Give the keyboard and PIN pad the launcher's look
+- **osk:** Open the keyboard when the controller clicks a text field
+- **osk:** Keep the keyboard above the Start menu and Search
+- Add Dutch and a language setting (#12)
+
+### Fixes
+- **agent:** Give up on a dead art or controller lookup host sooner
+- **agent:** Start at sign-in under sofa's own name
+- **logon:** Let B close the PIN pad when there is nothing to delete
+- Open EA and Ubisoft games from the library (#14)
 ## v0.4.0 - 2026-12-13
 
 ### Features
